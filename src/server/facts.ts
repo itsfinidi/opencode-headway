@@ -25,13 +25,14 @@ class History {
   #added = 0
   action: Action | undefined
 
-  /** An answer that comes after a newer one is dropped. */
+  /** An answer that comes after a newer one only adds what that one could not know. */
   async load(messages: () => Promise<readonly Message[]>): Promise<void> {
     const mine = ++this.#asked
     const answer = await messages()
-    if (mine < this.#added) return
-    this.#added = mine
-    this.#add(answer)
+    if (mine > this.#added) {
+      this.#added = mine
+      this.#add(answer)
+    } else for (const message of answer) if (!this.#entries.has(message.id)) this.#entries.set(message.id, toEntry(message))
   }
 
   #add(messages: readonly Message[]): void {
@@ -133,7 +134,11 @@ export function createFacts(ctx: ServerContext): FactsReader {
       for (const { agents } of kept.values()) agents.delete(sessionID)
     },
     async remember(sessionID) {
-      const histories = [keep(sessionID).history, ...above(sessionID).map((id) => kept.get(id)!.agents.get(sessionID)!.history)]
+      const known = above(sessionID)
+      // A subagent nobody has asked about must not take the place of a session.
+      const own = kept.has(sessionID) || (known.length === 0 && (await ctx.session.get({ sessionID })).parentID === undefined)
+      const histories = [...(own ? [keep(sessionID).history] : []), ...known.map((id) => kept.get(id)!.agents.get(sessionID)!.history)]
+      if (histories.length === 0) return
       const messages = ctx.session.context({ sessionID })
       await Promise.all(histories.map((history) => history.load(() => messages)))
     },
@@ -162,10 +167,11 @@ function sorted(entries: readonly Entry[]): Pick<Facts, "updates" | "prompts" | 
   const updates: PlanUpdate[] = []
   const prompts: { at: number; first: boolean }[] = []
   const idles: { at: number; outcome: Outcome }[] = []
-  /** Whether it has been idle since it last worked: a subagent's report also sets it to work. */
+  /** Whether it has been idle since it last wrote: a subagent's report also sets it to work. */
   let first = true
   for (const entry of entries) {
-    if (entry.kind === "other") continue
+    // A report wakes the agent, but a command of the user's own comes the same way and does not.
+    if (entry.kind === "other" || entry.kind === "woken") continue
     if (entry.kind === "said") updates.push(...entry.updates)
     else if (entry.kind === "prompt") prompts.push({ at: entry.at, first })
     else if (entry.kind === "idle") idles.push({ at: entry.at, outcome: entry.outcome })

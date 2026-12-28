@@ -92,6 +92,25 @@ test("a session is read before a compaction hides its messages", async () => {
   expect(remembered).toEqual(["root"])
 })
 
+test("it may also be compacted halfway: a session is read each time its plan is written", async () => {
+  const { remembered, send } = world()
+  await send("session.tool.called", { sessionID: "root", id: "c1", input: { todos: [] } })
+  expect(remembered).toEqual([])
+  await send("session.tool.success", { sessionID: "root", id: "c1" })
+  await send("session.tool.called", { sessionID: "root", id: "c2", input: { todos: [] } })
+  await send("session.tool.failed", { sessionID: "root", id: "c2" })
+  expect(remembered).toEqual(["root"])
+})
+
+test("a compaction may start and end at once: a session is also read when its turn ends", async () => {
+  const { remembered, send } = world()
+  await send("session.tool.called", { sessionID: "root", id: "c1", input: { command: "ls" } })
+  await send("session.tool.success", { sessionID: "root", id: "c1" })
+  expect(remembered).toEqual([])
+  for (const end of ["succeeded", "failed", "interrupted"]) await send(`session.execution.${end}`)
+  expect(remembered).toEqual(["root", "root", "root"])
+})
+
 test("a new subagent, a permission and a question count", async () => {
   const { changed, send } = world()
   await send("session.created", { sessionID: "new", parentID: "root" })

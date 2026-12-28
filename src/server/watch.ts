@@ -14,6 +14,7 @@ const TYPES = [
   "session.revert.staged", "session.revert.cleared", "session.revert.committed",
   "permission.asked", "permission.replied", "form.created", "form.replied", "form.cancelled",
 ]
+const ENDS: ReadonlySet<string> = new Set(["session.execution.succeeded", "session.execution.failed", "session.execution.interrupted"])
 const KNOWN: ReadonlySet<string> = new Set(TYPES)
 
 export interface WatchHandlers {
@@ -44,6 +45,19 @@ export function startWatch(ctx: ServerContext, handlers: WatchHandlers): { close
     )
   }
 
+  /** Calls that write a plan and have not finished. */
+  const writing = new Set<string>()
+  /**
+   * Whether to read the session now, before a compaction puts its messages out of reach. One that
+   * was prepared beforehand ends as soon as it starts: waiting for it to start would be too late.
+   */
+  const worthKeeping = (type: string, data: Record<string, unknown>): boolean => {
+    const call = text(data.id) ?? ""
+    if (type === "session.tool.called" && Array.isArray((data.input as { todos?: unknown } | undefined)?.todos)) writing.add(call)
+    if (type === "session.tool.failed") writing.delete(call)
+    return type === "session.compaction.started" || ENDS.has(type) || (type === "session.tool.success" && writing.delete(call))
+  }
+
   const take = ({ type, data = {}, location }: ServerEvent) => {
     if (!KNOWN.has(type)) return
     const sessionID = text(data.sessionID) ?? text((data.form as { sessionID?: unknown } | undefined)?.sessionID)
@@ -54,8 +68,8 @@ export function startWatch(ctx: ServerContext, handlers: WatchHandlers): { close
     const parent = text(data.parentID)
     const above = parent === undefined ? known : [...known, parent, ...handlers.above(parent)]
     if (type === "session.revert.committed" || type === "session.deleted") handlers.forget(sessionID)
-    else if (type === "session.compaction.started") handlers.remember(sessionID)
     else if (above.length > 0) handlers.touch(sessionID)
+    if (worthKeeping(type, data)) handlers.remember(sessionID)
     for (const id of new Set([sessionID, ...above])) notify(id)
   }
 

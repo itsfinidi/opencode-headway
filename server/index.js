@@ -200,13 +200,14 @@ var History = class {
   #asked = 0;
   #added = 0;
   action;
-  /** An answer that comes after a newer one is dropped. */
+  /** An answer that comes after a newer one only adds what that one could not know. */
   async load(messages) {
     const mine = ++this.#asked;
     const answer = await messages();
-    if (mine < this.#added) return;
-    this.#added = mine;
-    this.#add(answer);
+    if (mine > this.#added) {
+      this.#added = mine;
+      this.#add(answer);
+    } else for (const message of answer) if (!this.#entries.has(message.id)) this.#entries.set(message.id, toEntry(message));
   }
   #add(messages) {
     this.action = void 0;
@@ -270,7 +271,10 @@ function createFacts(ctx) {
       for (const { agents } of kept.values()) agents.delete(sessionID);
     },
     async remember(sessionID) {
-      const histories = [keep(sessionID).history, ...above(sessionID).map((id) => kept.get(id).agents.get(sessionID).history)];
+      const known = above(sessionID);
+      const own = kept.has(sessionID) || known.length === 0 && (await ctx.session.get({ sessionID })).parentID === void 0;
+      const histories = [...own ? [keep(sessionID).history] : [], ...known.map((id) => kept.get(id).agents.get(sessionID).history)];
+      if (histories.length === 0) return;
       const messages = ctx.session.context({ sessionID });
       await Promise.all(histories.map((history) => history.load(() => messages)));
     },
@@ -299,7 +303,7 @@ function sorted(entries) {
   const idles = [];
   let first = true;
   for (const entry of entries) {
-    if (entry.kind === "other") continue;
+    if (entry.kind === "other" || entry.kind === "woken") continue;
     if (entry.kind === "said") updates.push(...entry.updates);
     else if (entry.kind === "prompt") prompts.push({ at: entry.at, first });
     else if (entry.kind === "idle") idles.push({ at: entry.at, outcome: entry.outcome });
@@ -430,6 +434,7 @@ var TYPES = [
   "form.replied",
   "form.cancelled"
 ];
+var ENDS = /* @__PURE__ */ new Set(["session.execution.succeeded", "session.execution.failed", "session.execution.interrupted"]);
 var KNOWN = new Set(TYPES);
 function startWatch(ctx, handlers) {
   const controller = new AbortController();
@@ -445,6 +450,13 @@ function startWatch(ctx, handlers) {
       }, COALESCE_MS)
     );
   };
+  const writing = /* @__PURE__ */ new Set();
+  const worthKeeping = (type, data) => {
+    const call = text(data.id) ?? "";
+    if (type === "session.tool.called" && Array.isArray(data.input?.todos)) writing.add(call);
+    if (type === "session.tool.failed") writing.delete(call);
+    return type === "session.compaction.started" || ENDS.has(type) || type === "session.tool.success" && writing.delete(call);
+  };
   const take = ({ type, data = {}, location }) => {
     if (!KNOWN.has(type)) return;
     const sessionID = text(data.sessionID) ?? text(data.form?.sessionID);
@@ -454,8 +466,8 @@ function startWatch(ctx, handlers) {
     const parent = text(data.parentID);
     const above = parent === void 0 ? known : [...known, parent, ...handlers.above(parent)];
     if (type === "session.revert.committed" || type === "session.deleted") handlers.forget(sessionID);
-    else if (type === "session.compaction.started") handlers.remember(sessionID);
     else if (above.length > 0) handlers.touch(sessionID);
+    if (worthKeeping(type, data)) handlers.remember(sessionID);
     for (const id of /* @__PURE__ */ new Set([sessionID, ...above])) notify(id);
   };
   void (async () => {

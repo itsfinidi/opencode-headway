@@ -119,6 +119,38 @@ test("a message sent while the agent works on a subagent's report goes on with t
   expect(buildProgress(await facts.read("root")).state).toBe("working")
 })
 
+test("a command of the user's own, which wakes nobody, does not make an old plan the current one", async () => {
+  const { facts, messages, sessions } = world()
+  messages.root = [user("m1", 1), said("m2", 10, call("todowrite", list("A:in_progress"), 12)), idle("m3", 15), { type: "synthetic", id: "m4", time: { created: 20 } }, user("m5", 25)]
+  sessions.root!.time = { created: 0, busy: 25, idle: 15 }
+  expect(buildProgress(await facts.read("root")).state).toBe("previous")
+})
+
+test("what only a late answer knows is kept, without undoing anything newer", async () => {
+  const { facts, messages, hold } = world()
+  await facts.read("root")
+  messages.root = [user("m1", 1), said("m2", 10, call("todowrite", list("A:completed"), 12))]
+  const release = hold("root")
+  const late = facts.remember("root")
+  messages.root = [{ type: "compaction", id: "m3", status: "completed", reason: "auto", time: { created: 20 } }]
+  await facts.read("root")
+  release()
+  await late
+  expect((await facts.read("root")).updates).toHaveLength(1)
+})
+
+test("subagents nobody has asked about do not take the place of sessions", async () => {
+  const { facts, messages, sessions } = world()
+  messages.root = [said("m1", 1, call("todowrite", list("A:in_progress"), 2))]
+  await facts.remember("root")
+  for (let i = 0; i < 60; i++) {
+    sessions[`k${i}`] = { id: `k${i}`, parentID: "elsewhere", time: { created: 0 } }
+    await facts.remember(`k${i}`)
+  }
+  messages.root = []
+  expect((await facts.read("root")).updates).toHaveLength(1)
+})
+
 test("after a revert is committed what it removed is forgotten", async () => {
   const { facts, messages } = world()
   messages.root = [user("m1", 1), said("m2", 10, call("todowrite", list("A:in_progress"), 12))]
