@@ -118,7 +118,7 @@ export async function createProfile() {
     await mkdir(env.XDG_RUNTIME_DIR, { mode: 0o700 })
     await chmod(env.XDG_RUNTIME_DIR, 0o700)
     await writeFile(join(root, MARKER), "")
-    // dev/seed.mjs and the app's own scripts call `opencode` for the command line interface.
+    // The app's own scripts call `opencode` for the command line interface.
     await symlink(CLI, join(root, "bin/opencode"))
     await symlink(CLI, join(root, "bin/opencode-cli"))
   } catch (error) {
@@ -255,7 +255,7 @@ export const IGNORED = [
   { path: ".local/share/opencode/snapshot", tree: true, only: ["modified", "added"], addedInsideExisting: true, reason: "git snapshots the user's server takes after each step of a session (in projects it already had)" },
   // While it snapshots a project, the user's server writes a temporary git index next to the
   // snapshot's own index, named after the time, its pid and a random part, and removes it (seen
-  // during a check, R17). Only that name, only in snapshot/<hash>/<hash>/: any other removal fails.
+  // during a check). Only that name, only in snapshot/<hash>/<hash>/: any other removal fails.
   {
     path: ".local/share/opencode/snapshot",
     tree: true,

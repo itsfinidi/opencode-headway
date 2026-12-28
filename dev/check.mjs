@@ -103,6 +103,27 @@ const CHECKS = {
     await shot("agents")
     gate("child")
   },
+  /** The plan ends and the conversation is compacted while another session is on screen. */
+  async away({ open, say, gate, api, both }) {
+    const id = await open("away")
+    await say(id, "away")
+    await both(TASKS[0], "0 de 2")
+    await open("empty")
+    gate("test")
+    await api.post(`/api/experimental/session/${id}/wait`)
+    await api.post(`/api/session/${id}/compact`)
+    await api.post(`/api/experimental/session/${id}/wait`)
+    await open("away")
+    await both("Plan terminado", "2 de 2")
+  },
+  /** A subagent's own subagent asks for permission. */
+  async nested({ open, say, both, allow }) {
+    const id = await open("nested")
+    await say(id, "nested")
+    await both(TASKS[0], "Te espera 1", "0 de 2")
+    await allow(id)
+    await both("En pausa", "0 de 2")
+  },
   async long({ desk, term, open, say, gate, both, shot }) {
     await say(await open("long"), "long")
     await both(/^Tarea larga con mucho texto/, "2 de 60")

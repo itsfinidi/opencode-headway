@@ -168,3 +168,13 @@ test("a listener that throws does not keep the others from hearing", async () =>
   feed.open(undefined)
   expect(heard).toBe(2)
 })
+
+test("a change heard while asking a server that did not have Headway yet is not lost", async () => {
+  const { feed, asked, no, ok } = world()
+  feed.open(A)
+  feed.changed("a")
+  await no(0, true)
+  expect(asked).toHaveLength(2)
+  await ok(1, "one")
+  expect(feed.state()).toMatchObject({ status: "ready", progress: { title: "one" } })
+})

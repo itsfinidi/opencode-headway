@@ -83,9 +83,10 @@ export function createFeed({ snapshot, delay }: FeedDeps): Feed {
     if (answer.ok) {
       failures = 0
       set({ status: "ready", sessionID: asked.sessionID, progress: answer.progress, stale: false })
-      if (again && mine === generation) void read()
     } else if (answer.missing) set({ status: "missing", sessionID: asked.sessionID })
-    else {
+    // A change was heard while asking: what came back may be from before it.
+    if ((answer.ok || answer.missing) && again && mine === generation) void read()
+    else if (!answer.ok && !answer.missing) {
       retry = delay(RETRY_SECONDS[Math.min(failures++, RETRY_SECONDS.length - 1)]!, () => void read())
       if (state.status === "ready" && !state.stale) set({ ...state, stale: true })
     }

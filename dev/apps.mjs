@@ -224,7 +224,8 @@ export async function withApps({ lang, shots, titles, monitor }, body) {
           await term.shot(`-${name}`)
         },
         async allow(id) {
-          for (const session of [id, ...(await api.get(`/api/session?parentID=${id}`)).map((each) => each.id)])
+          const below = async (parent) => (await Promise.all((await api.get(`/api/session?parentID=${parent}`)).map(async (each) => [each.id, ...(await below(each.id))]))).flat()
+          for (const session of [id, ...(await below(id))])
             for (const request of await api.get(`/api/session/${session}/permission`)) await api.post(`/api/session/${session}/permission/${request.id}/reply`, { decision: "once" })
         },
       }

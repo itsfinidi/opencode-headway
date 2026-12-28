@@ -15,4 +15,5 @@ export const Headway = {
   },
 } as const
 
-export type Snapshot = Progress
+/** `now`: the server's clock, which may not be the app's. */
+export type Snapshot = Progress & { now: number }

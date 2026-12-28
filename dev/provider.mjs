@@ -22,6 +22,10 @@ export const SCRIPTS = {
   agents: [list(D, N, P), child("sleeper", "Mirar qué librerías sirven")],
   sleeper: [["shell", { command: "npm run child", description: "x" }]],
   empty: [["todowrite", { todos: [] }]],
+  away: [list(N, P), test, list(D, D)],
+  nested: [list(N, P), child("middle", "Mirar cómo se entra")],
+  middle: [child("asker", "Leer los ajustes")],
+  asker: [["read", { path: "sample.env" }]],
 }
 
 /** The next step of the pictures' conversation (dev/demo.mjs), with what the model says before it. */

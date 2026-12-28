@@ -5,6 +5,13 @@
 import { Plugin } from "@opencode/plugin/tui";
 import { createEffect as createEffect2, createMemo as createMemo2, createRoot, createSignal as createSignal3, Show as Show2, untrack } from "solid-js";
 
+// src/client/clock.ts
+function toLocal({ now, ...progress }, here) {
+  const shift = here - now;
+  if (!Number.isFinite(shift)) return progress;
+  return { ...progress, agents: progress.agents.map((agent) => ({ ...agent, startedAt: agent.startedAt + shift, ...agent.endedAt === void 0 ? {} : { endedAt: agent.endedAt + shift } })) };
+}
+
 // src/client/feed.ts
 var RETRY_SECONDS = [1, 2, 4, 8, 16, 30];
 var IDLE = { status: "idle" };
@@ -46,9 +53,9 @@ function createFeed({ snapshot, delay }) {
     if (answer.ok) {
       failures = 0;
       set({ status: "ready", sessionID: asked.sessionID, progress: answer.progress, stale: false });
-      if (again && mine === generation) void read();
     } else if (answer.missing) set({ status: "missing", sessionID: asked.sessionID });
-    else {
+    if ((answer.ok || answer.missing) && again && mine === generation) void read();
+    else if (!answer.ok && !answer.missing) {
       retry = delay(RETRY_SECONDS[Math.min(failures++, RETRY_SECONDS.length - 1)], () => void read());
       if (state.status === "ready" && !state.stale) set({ ...state, stale: true });
     }
@@ -904,7 +911,8 @@ function setup(context) {
   const feed = createFeed({
     async snapshot({ sessionID, directory }) {
       try {
-        return { ok: true, progress: await rpc.snapshot({ sessionID }, { location: { directory } }) };
+        const answer = await rpc.snapshot({ sessionID }, { location: { directory } });
+        return { ok: true, progress: toLocal(answer, Date.now()) };
       } catch (error) {
         return toFailure(error);
       }

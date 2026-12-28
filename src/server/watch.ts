@@ -10,7 +10,7 @@ const RETRY_MS = 1000
 const TYPES = [
   "session.execution.started", "session.execution.succeeded", "session.execution.failed", "session.execution.interrupted",
   "session.step.started", "session.tool.called", "session.tool.success", "session.tool.failed",
-  "session.created", "session.deleted", "session.renamed", "session.inbox.delivered", "session.compaction.ended",
+  "session.created", "session.deleted", "session.renamed", "session.inbox.delivered", "session.compaction.started", "session.compaction.ended",
   "session.revert.staged", "session.revert.cleared", "session.revert.committed",
   "permission.asked", "permission.replied", "form.created", "form.replied", "form.cancelled",
 ]
@@ -20,7 +20,12 @@ export interface WatchHandlers {
   changed(sessionID: string): void
   touch(sessionID: string): void
   forget(sessionID: string): void
-  parentOf(sessionID: string): string | undefined
+  /** Its messages are about to be out of reach. */
+  remember(sessionID: string): void
+  /** Events were lost: the sessions it may matter to. */
+  missed(): string[]
+  /** Every session that has this one among its subagents. */
+  above(sessionID: string): string[]
 }
 
 export function startWatch(ctx: ServerContext, handlers: WatchHandlers): { close(): void } {
@@ -43,17 +48,20 @@ export function startWatch(ctx: ServerContext, handlers: WatchHandlers): { close
     if (!KNOWN.has(type)) return
     const sessionID = text(data.sessionID) ?? text((data.form as { sessionID?: unknown } | undefined)?.sessionID)
     if (sessionID === undefined) return
-    const parent = text(data.parentID) ?? handlers.parentOf(sessionID)
+    const known = handlers.above(sessionID)
     // Each folder has its own copy of this part, and all of them hear every event.
-    if (location?.directory !== ctx.location.directory && handlers.parentOf(sessionID) === undefined) return
+    if (location?.directory !== ctx.location.directory && known.length === 0) return
+    const parent = text(data.parentID)
+    const above = parent === undefined ? known : [...known, parent, ...handlers.above(parent)]
     if (type === "session.revert.committed" || type === "session.deleted") handlers.forget(sessionID)
-    else if (parent !== undefined) handlers.touch(sessionID)
-    notify(sessionID)
-    if (parent !== undefined) notify(parent)
+    else if (type === "session.compaction.started") handlers.remember(sessionID)
+    else if (above.length > 0) handlers.touch(sessionID)
+    for (const id of new Set([sessionID, ...above])) notify(id)
   }
 
   void (async () => {
-    while (!signal.aborted) {
+    for (let again = false; !signal.aborted; again = true) {
+      if (again) guard("server.missed", () => handlers.missed().forEach(notify), undefined)
       try {
         for await (const event of ctx.event.subscribe({ types: TYPES, signal })) {
           if (signal.aborted) return

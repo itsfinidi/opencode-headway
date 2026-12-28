@@ -7,6 +7,8 @@ import type { Message, ServerContext, SessionInfo } from "./context"
 
 const MAX_SESSIONS = 50
 const MAX_AGENTS = 20
+/** How far down subagents are followed. OpenCode lets them have their own, two levels unless configured. */
+const MAX_DEPTH = 3
 const MAX_WAIT = 60
 const LIST = "todowrite"
 
@@ -19,9 +21,20 @@ type Entry = { at: number } & ({ kind: "prompt" } | { kind: "idle"; outcome: Out
  */
 class History {
   readonly #entries = new Map<string, Entry>()
+  #asked = 0
+  #added = 0
   action: Action | undefined
 
-  add(messages: readonly Message[]): void {
+  /** An answer that comes after a newer one is dropped. */
+  async load(messages: () => Promise<readonly Message[]>): Promise<void> {
+    const mine = ++this.#asked
+    const answer = await messages()
+    if (mine < this.#added) return
+    this.#added = mine
+    this.#add(answer)
+  }
+
+  #add(messages: readonly Message[]): void {
     this.action = undefined
     for (const message of messages) {
       this.#entries.set(message.id, toEntry(message))
@@ -38,10 +51,16 @@ class History {
   }
 }
 
+interface KeptAgent {
+  history: History
+  /** The read that has its latest messages. None when they have to be read again. */
+  read?: Promise<void>
+}
+
 interface Kept {
   history: History
-  /** Its subagents' sessions read so far. */
-  agents: Map<string, History>
+  /** Its subagents seen so far, and theirs. */
+  agents: Map<string, KeptAgent>
 }
 
 export interface FactsReader {
@@ -50,39 +69,48 @@ export interface FactsReader {
   touch(sessionID: string): void
   /** Its messages are no longer what they were. */
   forget(sessionID: string): void
-  parentOf(sessionID: string): string | undefined
+  /** Its messages are about to be out of reach: keep what they say. */
+  remember(sessionID: string): Promise<void>
+  /** Events were lost: subagents are read again next time. Gives the sessions it may matter to. */
+  missed(): string[]
+  /** The sessions read that have this one among their subagents. */
+  above(sessionID: string): string[]
 }
 
 export function createFacts(ctx: ServerContext): FactsReader {
   /** The session read last comes last. */
   const kept = new Map<string, Kept>()
-  const parentOf = (sessionID: string) => {
-    for (const [id, { agents }] of kept) if (agents.has(sessionID)) return id
-    return undefined
+  const above = (sessionID: string) => [...kept].filter(([, { agents }]) => agents.has(sessionID)).map(([id]) => id)
+  const touch = (sessionID: string) => {
+    for (const { agents } of kept.values()) delete agents.get(sessionID)?.read
   }
-  /** Subagents whose messages have to be read again. */
-  const stale = new Set<string>()
 
   const keep = (sessionID: string): Kept => {
-    const own = kept.get(sessionID) ?? { history: new History(), agents: new Map<string, History>() }
+    const own = kept.get(sessionID) ?? { history: new History(), agents: new Map<string, KeptAgent>() }
     kept.delete(sessionID)
     kept.set(sessionID, own)
-    if (kept.size > MAX_SESSIONS) {
-      const [oldest, { agents }] = kept.entries().next().value!
-      for (const id of agents.keys()) stale.delete(id)
-      kept.delete(oldest)
-    }
+    if (kept.size > MAX_SESSIONS) kept.delete(kept.keys().next().value!)
     return own
   }
 
-  async function readAgent(own: Kept, session: SessionInfo): Promise<AgentFacts> {
-    let history = own.agents.get(session.id)
-    if (!history || stale.has(session.id)) {
-      history ??= new History()
-      own.agents.set(session.id, history)
-      stale.delete(session.id)
-      history.add(await ctx.session.context({ sessionID: session.id }))
-    }
+  /** The subagents and theirs: those at work first, then the newest. */
+  async function agentsOf(sessionID: string, depth = 1): Promise<SessionInfo[]> {
+    const { data } = await ctx.session.list({ parentID: sessionID, limit: MAX_AGENTS, order: "desc" })
+    const below = depth < MAX_DEPTH ? await Promise.all(data.map(({ id }) => agentsOf(id, depth + 1))) : []
+    const all = [...data, ...below.flat()]
+    return all.sort((a, b) => Number(isRunning(b)) - Number(isRunning(a)) || b.time.created - a.time.created).slice(0, MAX_AGENTS)
+  }
+
+  async function readAgent({ agents }: Kept, session: SessionInfo): Promise<AgentFacts> {
+    const known = agents.get(session.id) ?? { history: new History() }
+    agents.set(session.id, known)
+    const { history } = known
+    // Two reads at once share the answer. One that fails is not taken for read.
+    const read = (known.read ??= history.load(() => ctx.session.context({ sessionID: session.id })))
+    await read.catch((error: unknown) => {
+      if (known.read === read) delete known.read
+      throw error
+    })
     const running = isRunning(session)
     const agent: AgentFacts = { id: session.id, name: session.agent ?? "subagent", text: oneLine(session.title ?? ""), running, runs: runsOf(history.entries(), running, session.time.created) }
     if (running && history.action) agent.action = history.action
@@ -98,26 +126,27 @@ export function createFacts(ctx: ServerContext): FactsReader {
   }
 
   return {
-    parentOf,
-    touch(sessionID) {
-      if (parentOf(sessionID) !== undefined) stale.add(sessionID)
-    },
+    above,
+    touch,
     forget(sessionID) {
       kept.delete(sessionID)
-      const parent = parentOf(sessionID)
-      if (parent !== undefined) kept.get(parent)?.agents.delete(sessionID)
+      for (const { agents } of kept.values()) agents.delete(sessionID)
+    },
+    async remember(sessionID) {
+      const histories = [keep(sessionID).history, ...above(sessionID).map((id) => kept.get(id)!.agents.get(sessionID)!.history)]
+      const messages = ctx.session.context({ sessionID })
+      await Promise.all(histories.map((history) => history.load(() => messages)))
+    },
+    missed() {
+      for (const { agents } of kept.values()) for (const agent of agents.values()) delete agent.read
+      return [...kept.keys()]
     },
     async read(sessionID) {
       const own = keep(sessionID)
-      const [session, messages, children] = await Promise.all([
-        ctx.session.get({ sessionID }),
-        ctx.session.context({ sessionID }),
-        ctx.session.list({ parentID: sessionID, limit: MAX_AGENTS, order: "desc" }),
-      ])
-      own.history.add(messages)
+      const [session, children] = await Promise.all([ctx.session.get({ sessionID }), agentsOf(sessionID), own.history.load(() => ctx.session.context({ sessionID }))])
       const [agents, waits] = await Promise.all([
-        Promise.all(children.data.map((child) => readAgent(own, child))),
-        Promise.all([sessionID, ...children.data.map(({ id }) => id)].map(waitsOf)),
+        Promise.all(children.map((child) => readAgent(own, child))),
+        Promise.all([sessionID, ...children.map(({ id }) => id)].map(waitsOf)),
       ])
       const running = isRunning(session)
       const facts: Facts = { title: oneLine(session.title ?? ""), running, ...sorted(own.history.entries(session.revert?.messageID)), agents, waits: waits.flat() }
@@ -133,16 +162,14 @@ function sorted(entries: readonly Entry[]): Pick<Facts, "updates" | "prompts" | 
   const updates: PlanUpdate[] = []
   const prompts: { at: number; first: boolean }[] = []
   const idles: { at: number; outcome: Outcome }[] = []
+  /** Whether it has been idle since it last worked: a subagent's report also sets it to work. */
   let first = true
   for (const entry of entries) {
+    if (entry.kind === "other") continue
     if (entry.kind === "said") updates.push(...entry.updates)
-    else if (entry.kind === "prompt") {
-      prompts.push({ at: entry.at, first })
-      first = false
-    } else if (entry.kind === "idle") {
-      idles.push({ at: entry.at, outcome: entry.outcome })
-      first = true
-    }
+    else if (entry.kind === "prompt") prompts.push({ at: entry.at, first })
+    else if (entry.kind === "idle") idles.push({ at: entry.at, outcome: entry.outcome })
+    first = entry.kind === "idle"
   }
   return { updates, prompts, idles }
 }

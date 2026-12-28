@@ -192,12 +192,23 @@ function shorten(field, value) {
 // src/server/facts.ts
 var MAX_SESSIONS = 50;
 var MAX_AGENTS = 20;
+var MAX_DEPTH = 3;
 var MAX_WAIT = 60;
 var LIST = "todowrite";
 var History = class {
   #entries = /* @__PURE__ */ new Map();
+  #asked = 0;
+  #added = 0;
   action;
-  add(messages) {
+  /** An answer that comes after a newer one is dropped. */
+  async load(messages) {
+    const mine = ++this.#asked;
+    const answer = await messages();
+    if (mine < this.#added) return;
+    this.#added = mine;
+    this.#add(answer);
+  }
+  #add(messages) {
     this.action = void 0;
     for (const message of messages) {
       this.#entries.set(message.id, toEntry(message));
@@ -213,30 +224,32 @@ var History = class {
 };
 function createFacts(ctx) {
   const kept = /* @__PURE__ */ new Map();
-  const parentOf = (sessionID) => {
-    for (const [id, { agents }] of kept) if (agents.has(sessionID)) return id;
-    return void 0;
+  const above = (sessionID) => [...kept].filter(([, { agents }]) => agents.has(sessionID)).map(([id]) => id);
+  const touch = (sessionID) => {
+    for (const { agents } of kept.values()) delete agents.get(sessionID)?.read;
   };
-  const stale = /* @__PURE__ */ new Set();
   const keep = (sessionID) => {
     const own = kept.get(sessionID) ?? { history: new History(), agents: /* @__PURE__ */ new Map() };
     kept.delete(sessionID);
     kept.set(sessionID, own);
-    if (kept.size > MAX_SESSIONS) {
-      const [oldest, { agents }] = kept.entries().next().value;
-      for (const id of agents.keys()) stale.delete(id);
-      kept.delete(oldest);
-    }
+    if (kept.size > MAX_SESSIONS) kept.delete(kept.keys().next().value);
     return own;
   };
-  async function readAgent(own, session) {
-    let history = own.agents.get(session.id);
-    if (!history || stale.has(session.id)) {
-      history ??= new History();
-      own.agents.set(session.id, history);
-      stale.delete(session.id);
-      history.add(await ctx.session.context({ sessionID: session.id }));
-    }
+  async function agentsOf(sessionID, depth = 1) {
+    const { data } = await ctx.session.list({ parentID: sessionID, limit: MAX_AGENTS, order: "desc" });
+    const below = depth < MAX_DEPTH ? await Promise.all(data.map(({ id }) => agentsOf(id, depth + 1))) : [];
+    const all = [...data, ...below.flat()];
+    return all.sort((a, b) => Number(isRunning(b)) - Number(isRunning(a)) || b.time.created - a.time.created).slice(0, MAX_AGENTS);
+  }
+  async function readAgent({ agents }, session) {
+    const known = agents.get(session.id) ?? { history: new History() };
+    agents.set(session.id, known);
+    const { history } = known;
+    const read = known.read ??= history.load(() => ctx.session.context({ sessionID: session.id }));
+    await read.catch((error) => {
+      if (known.read === read) delete known.read;
+      throw error;
+    });
     const running = isRunning(session);
     const agent = { id: session.id, name: session.agent ?? "subagent", text: oneLine(session.title ?? ""), running, runs: runsOf(history.entries(), running, session.time.created) };
     if (running && history.action) agent.action = history.action;
@@ -250,26 +263,27 @@ function createFacts(ctx) {
     ];
   }
   return {
-    parentOf,
-    touch(sessionID) {
-      if (parentOf(sessionID) !== void 0) stale.add(sessionID);
-    },
+    above,
+    touch,
     forget(sessionID) {
       kept.delete(sessionID);
-      const parent = parentOf(sessionID);
-      if (parent !== void 0) kept.get(parent)?.agents.delete(sessionID);
+      for (const { agents } of kept.values()) agents.delete(sessionID);
+    },
+    async remember(sessionID) {
+      const histories = [keep(sessionID).history, ...above(sessionID).map((id) => kept.get(id).agents.get(sessionID).history)];
+      const messages = ctx.session.context({ sessionID });
+      await Promise.all(histories.map((history) => history.load(() => messages)));
+    },
+    missed() {
+      for (const { agents } of kept.values()) for (const agent of agents.values()) delete agent.read;
+      return [...kept.keys()];
     },
     async read(sessionID) {
       const own = keep(sessionID);
-      const [session, messages, children] = await Promise.all([
-        ctx.session.get({ sessionID }),
-        ctx.session.context({ sessionID }),
-        ctx.session.list({ parentID: sessionID, limit: MAX_AGENTS, order: "desc" })
-      ]);
-      own.history.add(messages);
+      const [session, children] = await Promise.all([ctx.session.get({ sessionID }), agentsOf(sessionID), own.history.load(() => ctx.session.context({ sessionID }))]);
       const [agents, waits] = await Promise.all([
-        Promise.all(children.data.map((child) => readAgent(own, child))),
-        Promise.all([sessionID, ...children.data.map(({ id }) => id)].map(waitsOf))
+        Promise.all(children.map((child) => readAgent(own, child))),
+        Promise.all([sessionID, ...children.map(({ id }) => id)].map(waitsOf))
       ]);
       const running = isRunning(session);
       const facts = { title: oneLine(session.title ?? ""), running, ...sorted(own.history.entries(session.revert?.messageID)), agents, waits: waits.flat() };
@@ -285,14 +299,11 @@ function sorted(entries) {
   const idles = [];
   let first = true;
   for (const entry of entries) {
+    if (entry.kind === "other") continue;
     if (entry.kind === "said") updates.push(...entry.updates);
-    else if (entry.kind === "prompt") {
-      prompts.push({ at: entry.at, first });
-      first = false;
-    } else if (entry.kind === "idle") {
-      idles.push({ at: entry.at, outcome: entry.outcome });
-      first = true;
-    }
+    else if (entry.kind === "prompt") prompts.push({ at: entry.at, first });
+    else if (entry.kind === "idle") idles.push({ at: entry.at, outcome: entry.outcome });
+    first = entry.kind === "idle";
   }
   return { updates, prompts, idles };
 }
@@ -408,6 +419,7 @@ var TYPES = [
   "session.deleted",
   "session.renamed",
   "session.inbox.delivered",
+  "session.compaction.started",
   "session.compaction.ended",
   "session.revert.staged",
   "session.revert.cleared",
@@ -437,15 +449,18 @@ function startWatch(ctx, handlers) {
     if (!KNOWN.has(type)) return;
     const sessionID = text(data.sessionID) ?? text(data.form?.sessionID);
     if (sessionID === void 0) return;
-    const parent = text(data.parentID) ?? handlers.parentOf(sessionID);
-    if (location?.directory !== ctx.location.directory && handlers.parentOf(sessionID) === void 0) return;
+    const known = handlers.above(sessionID);
+    if (location?.directory !== ctx.location.directory && known.length === 0) return;
+    const parent = text(data.parentID);
+    const above = parent === void 0 ? known : [...known, parent, ...handlers.above(parent)];
     if (type === "session.revert.committed" || type === "session.deleted") handlers.forget(sessionID);
-    else if (parent !== void 0) handlers.touch(sessionID);
-    notify(sessionID);
-    if (parent !== void 0) notify(parent);
+    else if (type === "session.compaction.started") handlers.remember(sessionID);
+    else if (above.length > 0) handlers.touch(sessionID);
+    for (const id of /* @__PURE__ */ new Set([sessionID, ...above])) notify(id);
   };
   void (async () => {
-    while (!signal.aborted) {
+    for (let again = false; !signal.aborted; again = true) {
+      if (again) guard("server.missed", () => handlers.missed().forEach(notify), void 0);
       try {
         for await (const event of ctx.event.subscribe({ types: TYPES, signal })) {
           if (signal.aborted) return;
@@ -479,7 +494,7 @@ var index_default = {
     const registration = await ctx.rpc.register(Headway, {
       async snapshot(input) {
         try {
-          return buildProgress(await facts.read(input.sessionID));
+          return { ...buildProgress(await facts.read(input.sessionID)), now: Date.now() };
         } catch {
           throw new Error("unavailable");
         }
@@ -489,7 +504,9 @@ var index_default = {
       changed: (sessionID) => guardAsync("server.emit", () => registration.events.emit("updated", { sessionID })),
       touch: facts.touch,
       forget: facts.forget,
-      parentOf: facts.parentOf
+      remember: (sessionID) => guardAsync("server.remember", () => facts.remember(sessionID)),
+      missed: facts.missed,
+      above: facts.above
     });
     return () => watch.close();
   }

@@ -20,16 +20,34 @@ function world() {
   const forms: Record<string, unknown[]> = {}
   const reads: string[] = []
   const listed: unknown[] = []
+  const broken = new Set<string>()
+  const held = new Map<string, Promise<void>>()
   const ctx = {
     session: {
       get: async ({ sessionID }: { sessionID: string }) => sessions[sessionID],
-      context: async ({ sessionID }: { sessionID: string }) => (reads.push(sessionID), messages[sessionID] ?? []),
+      context: async ({ sessionID }: { sessionID: string }) => {
+        reads.push(sessionID)
+        if (broken.delete(sessionID)) throw new Error("no answer")
+        const now = [...(messages[sessionID] ?? [])]
+        const wait = held.get(sessionID)
+        held.delete(sessionID)
+        await wait
+        return now
+      },
       list: async (input: { parentID: string }) => (listed.push(input), { data: Object.values(sessions).filter((each) => each.parentID === input.parentID), cursor: {} }),
       form: { list: async ({ sessionID }: { sessionID: string }) => forms[sessionID] ?? [] },
     },
     permission: { list: async ({ sessionID }: { sessionID: string }) => permissions[sessionID] ?? [] },
   } as unknown as ServerContext
-  return { sessions, messages, permissions, forms, reads, listed, facts: createFacts(ctx) }
+  /** The next read of this session's messages fails. */
+  const fail = (id: string) => void broken.add(id)
+  /** The next one is answered, with what there was, when the function it gives is called. */
+  const hold = (id: string) => {
+    let release = () => {}
+    held.set(id, new Promise((resolve) => (release = resolve)))
+    return release
+  }
+  return { sessions, messages, permissions, forms, reads, listed, fail, hold, facts: createFacts(ctx) }
 }
 
 test("the plan, the user's messages and what the agent does now", async () => {
@@ -81,6 +99,24 @@ test("a compaction halfway through keeps the plan and its times", async () => {
   const progress = buildProgress(await facts.read("root"))
   expect(progress).toMatchObject({ state: "working", done: 1, total: 2 })
   expect(progress.tasks[0]!.ms).toBe(20)
+})
+
+test("a plan that ends while nobody looks survives the compaction that follows", async () => {
+  const { facts, messages, sessions } = world()
+  messages.root = [user("m1", 1), said("m2", 10, call("todowrite", list("A:in_progress"), 12))]
+  await facts.read("root")
+  messages.root.push(said("m3", 20, call("todowrite", list("A:completed"), 22)), idle("m4", 25))
+  sessions.root!.time = { created: 0, busy: 1, idle: 25 }
+  await facts.remember("root")
+  messages.root = [{ type: "compaction", id: "m5", status: "completed", reason: "auto", time: { created: 30 } }]
+  expect(buildProgress(await facts.read("root"))).toMatchObject({ state: "done", done: 1, total: 1 })
+})
+
+test("a message sent while the agent works on a subagent's report goes on with the plan", async () => {
+  const { facts, messages, sessions } = world()
+  messages.root = [user("m1", 1), said("m2", 10, call("todowrite", list("A:in_progress"), 12)), idle("m3", 15), { type: "synthetic", id: "m4", time: { created: 20 } }, said("m5", 21), user("m6", 25)]
+  sessions.root!.time = { created: 0, busy: 20, idle: 15 }
+  expect(buildProgress(await facts.read("root")).state).toBe("working")
 })
 
 test("after a revert is committed what it removed is forgotten", async () => {
@@ -142,11 +178,77 @@ test("a subagent's messages are read again only after something happened to it",
   await facts.read("root")
   await facts.read("root")
   expect(reads.filter((id) => id === "kid")).toHaveLength(1)
-  expect(facts.parentOf("kid")).toBe("root")
+  expect(facts.above("kid")).toEqual(["root"])
   facts.touch("kid")
   await facts.read("root")
   expect(reads.filter((id) => id === "kid")).toHaveLength(2)
   expect(listed[0]).toEqual({ parentID: "root", limit: 20, order: "desc" })
+})
+
+test("two reads at once get the same news of a subagent", async () => {
+  const { facts, messages, sessions } = world()
+  sessions.kid = { id: "kid", title: "x", parentID: "root", time: { created: 10, busy: 10 } }
+  messages.kid = [user("k1", 11), said("k2", 12, call("read", { path: "a.ts" }, 13, "running"))]
+  await facts.read("root")
+  messages.kid = [user("k1", 11), said("k2", 12, call("shell", { command: "npm test" }, 14, "running"))]
+  facts.touch("kid")
+  const both = await Promise.all([facts.read("root"), facts.read("root")])
+  for (const { agents } of both) expect(agents[0]!.action).toEqual({ kind: "run", detail: "npm test" })
+})
+
+test("a subagent that could not be read is read again", async () => {
+  const { facts, messages, sessions, fail } = world()
+  sessions.kid = { id: "kid", title: "x", parentID: "root", time: { created: 10, busy: 10 } }
+  messages.kid = [user("k1", 11), said("k2", 12, call("read", { path: "a.ts" }, 13, "running"))]
+  fail("kid")
+  await expect(facts.read("root")).rejects.toThrow()
+  expect((await facts.read("root")).agents[0]).toMatchObject({ runs: [{ from: 11 }], action: { kind: "read" } })
+})
+
+test("an answer that comes late does not undo a newer one", async () => {
+  const { facts, messages, hold } = world()
+  messages.root = [said("m1", 1, call("todowrite", list("A:in_progress"), 2))]
+  const release = hold("root")
+  const late = facts.read("root")
+  messages.root = [said("m1", 1, call("todowrite", list("A:in_progress"), 2)), said("m2", 3, call("todowrite", list("A:completed"), 4), call("shell", { command: "npm test" }, 5, "running"))]
+  await facts.read("root")
+  release()
+  expect((await late).action).toEqual({ kind: "run", detail: "npm test" })
+})
+
+test("a subagent's own subagent counts: it works, and what it waits for is shown", async () => {
+  const { facts, messages, sessions, permissions } = world()
+  messages.root = [user("m1", 1), said("m2", 10, call("todowrite", list("A:in_progress"), 12)), idle("m3", 40)]
+  sessions.root!.time = { created: 0, busy: 1, idle: 40 }
+  sessions.kid = { id: "kid", title: "x", parentID: "root", time: { created: 20, busy: 20, idle: 30 } }
+  sessions.grandkid = { id: "grandkid", title: "y", parentID: "kid", time: { created: 25, busy: 25 } }
+  messages.kid = [user("k1", 20), idle("k2", 30)]
+  messages.grandkid = [user("g1", 25)]
+  permissions.grandkid = [{ id: "p", action: "read", resources: ["sample.env"] }]
+  const read = await facts.read("root")
+  expect(read.waits).toEqual([{ sessionID: "grandkid", kind: "permission", what: "read sample.env" }])
+  expect(buildProgress(read)).toMatchObject({ state: "waiting-agents", agents: [{ id: "grandkid", status: "waiting" }, { id: "kid", status: "done" }] })
+  expect(facts.above("grandkid")).toEqual(["root"])
+})
+
+test("with more than 20 subagents, those at work are never left out", async () => {
+  const { facts, sessions } = world()
+  for (let i = 0; i < 15; i++) {
+    sessions[`k${i}`] = { id: `k${i}`, parentID: "root", time: { created: 100 + i, busy: 100, idle: 200 } }
+    sessions[`g${i}`] = { id: `g${i}`, parentID: `k${i}`, time: { created: 10 + i, busy: 10, ...(i === 0 ? {} : { idle: 20 }) } }
+  }
+  const { agents } = await facts.read("root")
+  expect(agents).toHaveLength(20)
+  expect(agents[0]!.id).toBe("g0")
+})
+
+test("after a gap in the events everything is read again", async () => {
+  const { facts, sessions, reads } = world()
+  sessions.kid = { id: "kid", title: "x", parentID: "root", time: { created: 10, busy: 10 } }
+  await facts.read("root")
+  expect(facts.missed()).toEqual(["root"])
+  await facts.read("root")
+  expect(reads.filter((id) => id === "kid")).toHaveLength(2)
 })
 
 test("what waits for the user: permissions and questions, the subagents' too", async () => {
