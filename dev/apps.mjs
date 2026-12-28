@@ -198,7 +198,7 @@ export async function withApps({ lang, shots, titles, monitor }, body) {
     const app = await launchApp(profile, compositor, { pluginDirs: [guis], args: ["--inspect-socket", socket], env: { LANG: lang }, service: false })
     const ins = await connectInspector(socket)
     const desk = desktop(ins, profile, compositor, shots)
-    const term = terminal(profile, { lang, shots })
+    const term = terminal(profile, { lang, shots, env: { HEADWAY_SHOT_CJK: { ja: "JP", ko: "KR" }[lang.slice(0, 2)] ?? "SC" } })
     try {
       await until("the helper's buttons", ins.elements, (all) => all.some((each) => (each.key ?? "").includes("open-")), 60)
       // The first click leaves the desktop's overview and the second one gives the window the focus.

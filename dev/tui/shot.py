@@ -10,6 +10,7 @@ import os, sys, unicodedata
 from PIL import Image, ImageDraw, ImageFont
 
 FONTS = "/usr/share/fonts/truetype/dejavu"
+SYMBOLS = "/usr/share/fonts/truetype/noto/NotoSansSymbols2-Regular.ttf"
 CJK = "/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc"
 # The faces of NotoSansCJK-Regular.ttc, by the region whose glyph forms they draw.
 CJK_FACES = {"JP": 0, "KR": 1, "SC": 2, "TC": 3, "HK": 4}
@@ -46,13 +47,24 @@ def fonts():
         "regular": load("DejaVuSansMono.ttf"),
         "bold": load("DejaVuSansMono-Bold.ttf"),
         # For what the mono face lacks.
-        "fallback": load("DejaVuSans.ttf"),
+        "fallback": [load("DejaVuSans.ttf")],
         "wide": None,
     }
+    if os.path.exists(SYMBOLS):
+        face["fallback"].append(ImageFont.truetype(SYMBOLS, SIZE))
     if os.path.exists(CJK):
         index = CJK_FACES.get(os.environ.get("HEADWAY_SHOT_CJK", "SC").upper(), CJK_FACES["SC"])
         face["wide"] = ImageFont.truetype(CJK, SIZE, index=index)
     return face
+
+
+def has(font, char):
+    """Whether the face has a glyph of its own for this character, not the box of a missing one."""
+    def drawn(text):
+        mask = font.getmask(text)
+        return mask.size, bytes(mask)
+
+    return drawn(char) != drawn("\U0010ffff")
 
 
 def wide(char):
@@ -94,8 +106,8 @@ def render(screen, path):
                 draw.text((left, top + 1 + ascent), char, font=face["wide"], fill=fg, anchor="ls")
                 continue
             font = face["bold"] if cell.bold else face["regular"]
-            if font.getmask(char).getbbox() is None and char.strip():
-                font = face["fallback"]
+            if not char.isascii() and not has(font, char):
+                font = next((each for each in face["fallback"] if has(each, char)), font)
             draw.text((left, top + 1), char, font=font, fill=fg)
     os.makedirs(os.path.dirname(os.path.abspath(path)), exist_ok=True)
     image.save(path, optimize=True)

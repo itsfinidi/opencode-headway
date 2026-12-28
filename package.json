@@ -15,6 +15,7 @@
   "files": ["server", "gui", "tui", "LICENSE", "README.md", "README.es.md"],
   "scripts": {
     "build:plugin": "node scripts/build.mjs",
+    "pack:plugin": "node scripts/build.mjs && node scripts/pack.mjs",
     "typecheck": "tsc --noEmit",
     "test": "node scripts/build.mjs && vitest run"
   },
