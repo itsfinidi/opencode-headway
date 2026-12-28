@@ -102,6 +102,10 @@ test("cancelled tasks are marked and struck through, under Done", () => {
   expect(lines.at(-1)!.find((span) => span.text === "B")!.strike).toBe(true)
 })
 
+test("a finished plan reads as one sentence in the strip", () => {
+  expect(strip({ state: "done", done: 6, current: undefined, action: undefined, ms: 72_000 }, 80)[0]).toMatch(/^Plan terminado en 1:12 +6 de 6$/)
+})
+
 test("what became of the plan", () => {
   const tasks = progress().tasks.map((task) => ({ ...task, status: "completed" as const }))
   expect(detail(ready({ state: "done", tasks, done: 6, current: undefined, action: undefined, ms: 72_000 })).slice(3, 5)).toEqual(["✓ Plan terminado", "  6 tareas en 1:12"])

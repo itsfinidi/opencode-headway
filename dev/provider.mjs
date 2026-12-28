@@ -1,0 +1,66 @@
+// A made-up model for dev/check.mjs: it follows the script named in the last message of the user
+// ("HW:plan"), one step per finished tool call. An answer marked `hold` waits for `release()`.
+import { createServer } from "node:http"
+
+const [P, N, D] = ["pending", "in_progress", "completed"]
+export const TASKS = ["Revisar el acceso actual", "Crear la conexión con Google", "Guardar la sesión", "Añadir el botón de entrada", "Escribir y pasar las pruebas", "Actualizar la guía"]
+const list = (...states) => ["todowrite", { todos: states.map((status, i) => ({ content: TASKS[i] ?? `Tarea número ${i + 1}`, status })) }]
+const test = ["shell", { command: "npm test", description: "Pasar las pruebas" }]
+const child = (script, description) => ["subagent", { agent: "general", description, prompt: `HW:${script}` }]
+const HOLD = { hold: true }
+
+/** Tool calls; a last `HOLD` keeps the final answer waiting, `{ fail: true }` makes it an error. */
+export const SCRIPTS = {
+  plan: [list(N, P, P, P, P, P), test, list(D, N, P, P, P, P), child("child", "Probar el acceso con una cuenta nueva"), test, list(D, D, D, D, N, P), test, list(D, D, D, D, D, D)],
+  child: [["shell", { command: "npm run child", description: "x" }], ["read", { path: "sample.env" }], ["shell", { command: "npm run child", description: "x" }]],
+  simple: [HOLD],
+  pause: [list(D, N, P, P)],
+  more: [list(D, D, N, P), test],
+  fail: [list(D, N, P), { fail: true }],
+  long: [["todowrite", { todos: Array.from({ length: 60 }, (_, i) => ({ content: `${"Tarea larga con mucho texto y saltos\n".repeat(i === 2 ? 8 : 1)} ${i + 1}`, status: i < 2 ? D : i === 2 ? N : P })) }], test],
+  agents: [list(D, N, P), child("sleeper", "Mirar qué librerías sirven")],
+  sleeper: [["shell", { command: "npm run child", description: "x" }]],
+  empty: [["todowrite", { todos: [] }]],
+}
+
+const text = (message) => (typeof message?.content === "string" ? message.content : (message?.content ?? []).map((part) => part.text ?? "").join(" "))
+
+/** What a compaction wants back: the headings of the format it asks for. */
+const summary = ({ messages = [] }) => (/<template>/.test(text(messages.at(-1))) ? "## Objective\n- Seguir con el plan.\n\n## Work State\n### Active\n- El plan.\n\n## Next Move\n1. Seguir." : undefined)
+
+/** Where the conversation is in its script. */
+function next({ messages = [], tools = [] }) {
+  const at = messages.findLastIndex((message) => message.role === "user" && /HW:\w+/.test(text(message)))
+  if (at < 0 || tools.length === 0) return undefined
+  const steps = SCRIPTS[/HW:(\w+)/.exec(text(messages[at]))[1]] ?? []
+  return steps[messages.slice(at).filter((message) => message.role === "tool").length]
+}
+
+export async function startProvider(port) {
+  const requests = []
+  const held = []
+  let id = 0
+  const server = createServer(async (request, response) => {
+    const chunks = []
+    for await (const part of request) chunks.push(part)
+    let body = {}
+    try {
+      body = JSON.parse(Buffer.concat(chunks).toString())
+    } catch {}
+    requests.push(body)
+    const step = next(body)
+    if (step?.fail) {
+      response.writeHead(400, { "content-type": "application/json" })
+      return response.end(JSON.stringify({ error: { message: "made-up failure", type: "invalid_request_error" } }))
+    }
+    if (step?.hold) await new Promise((resolve) => held.push(resolve))
+    const call = Array.isArray(step) ? { index: 0, id: `call_${++id}`, type: "function", function: { name: step[0], arguments: JSON.stringify(step[1]) } } : undefined
+    response.writeHead(200, { "content-type": "text/event-stream" })
+    const send = (delta, finish) => response.write(`data: ${JSON.stringify({ id: "x", object: "chat.completion.chunk", created: 1, model: "echo", choices: [{ index: 0, delta, finish_reason: finish }], usage: { prompt_tokens: 1, completion_tokens: 1, total_tokens: 2 } })}\n\n`)
+    send({ role: "assistant", content: call ? "Sigo con el plan." : (summary(body) ?? "Listo."), ...(call ? { tool_calls: [call] } : {}) }, null)
+    send({}, call ? "tool_calls" : "stop")
+    response.end("data: [DONE]\n\n")
+  })
+  await new Promise((resolve, reject) => server.once("error", reject).listen(port, "127.0.0.1", resolve))
+  return { requests, release: () => held.splice(0).forEach((resolve) => resolve()), close: () => (server.closeAllConnections(), new Promise((resolve) => server.close(resolve))) }
+}

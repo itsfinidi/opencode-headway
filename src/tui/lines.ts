@@ -98,7 +98,7 @@ export function stripLines(progress: Progress, x: Phrases, room: number): Span[]
   if (!progress.strip || room < 1) return []
   const short = room < NARROW
   const detail = x.detail(progress)
-  const left = [span(x.headline(progress), "strong", { bold: true }), ...(detail ? [span(" · ", "muted"), span(oneLine(detail), "muted")] : [])]
+  const left = [span(x.headline(progress), "strong", { bold: true }), ...(detail ? [span(progress.state === "done" ? " " : " · ", "muted"), span(oneLine(detail), "muted")] : [])]
   const right: Span[] = []
   const waits = progress.waits.length
   const agents = alive(progress).length
