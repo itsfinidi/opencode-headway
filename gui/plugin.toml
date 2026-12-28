@@ -1,0 +1,6 @@
+id = "opencode-headway"
+name = "OpenCode Headway"
+version = "0.1.0"
+contract = "1.22"
+description = "Watch your agent's plan move forward, step by step."
+capabilities = ["server-rpc"]

@@ -14,6 +14,8 @@ export interface Phrases {
   action(action: Action): string
   count(progress: Progress, short?: boolean): string
   waits(count: number): string
+  /** What exactly waits; a question without a title is just that. */
+  waitsFor(what: string | undefined): string
   agents(count: number): string
   agentLine(agent: Agent): string
   duration(ms: number): string
@@ -21,6 +23,7 @@ export interface Phrases {
 
 export function createPhrases(t: T): Phrases {
   const action = ({ kind, detail }: Action) => (detail ? t(`action.${kind}`, { detail }) : t(`action.${kind}.none`))
+  const waitsFor = (what: string | undefined) => t("waits.for", { what: what || t("wait.question") })
   const duration = (ms: number) => {
     const seconds = Math.max(0, Math.floor(ms / 1000))
     const two = (n: number) => String(n).padStart(2, "0")
@@ -31,6 +34,7 @@ export function createPhrases(t: T): Phrases {
     t,
     action,
     duration,
+    waitsFor,
     headline(progress) {
       if (progress.state === "done") return t("state.done")
       if (progress.state === "previous") return t("state.previous")
@@ -57,7 +61,7 @@ export function createPhrases(t: T): Phrases {
     agents: (count) => t("agents", { count }),
     agentLine(agent) {
       const what =
-        agent.status === "waiting" ? t("agent.waits", { what: agent.waitsFor || t("wait.question") })
+        agent.status === "waiting" ? waitsFor(agent.waitsFor)
         : agent.status === "done" ? t("agent.done")
         : agent.action ? action(agent.action)
         : t("agent.working")

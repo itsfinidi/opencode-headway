@@ -26,3 +26,8 @@ function put(path, text) {
 }
 
 put("server/index.js", await bundle("src/server/index.ts", { format: "esm", platform: "node", target: "node20", banner: { js: GENERATED } }))
+
+put("gui/init.js", await bundle("src/app/index.ts", { format: "cjs", platform: "neutral", target: "es2020", external: ["@opencode/plugin", "@opencode/ui"], banner: { js: GENERATED } }))
+const texts = await bundle("src/i18n.ts", { format: "esm", platform: "neutral" })
+const { messages } = await import(`data:text/javascript;base64,${Buffer.from(texts).toString("base64")}`)
+for (const [lang, dictionary] of Object.entries(messages)) put(`gui/locales/${lang}.json`, JSON.stringify(dictionary, null, 2) + "\n")

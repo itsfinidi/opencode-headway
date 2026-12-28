@@ -8,6 +8,8 @@ export interface Target {
   sessionID: string
   /** Its folder: the server part has one copy per folder, and only that one knows its permissions. */
   directory: string
+  /** Desktop works with several; the terminal with one. */
+  server?: string
 }
 
 /** `missing`: that server doesn't have Headway. */
@@ -91,7 +93,7 @@ export function createFeed({ snapshot, delay }: FeedDeps): Feed {
 
   return {
     open(next) {
-      if (closed || (next?.sessionID === target?.sessionID && next?.directory === target?.directory)) return
+      if (closed || (next?.sessionID === target?.sessionID && next?.directory === target?.directory && next?.server === target?.server)) return
       generation++
       stopRetry()
       reading = false
