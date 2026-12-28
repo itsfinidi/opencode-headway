@@ -1,0 +1,114 @@
+import { afterEach, beforeEach, expect, test, vi } from "vitest"
+import type { ServerContext, ServerEvent } from "../src/server/context"
+import { startWatch } from "../src/server/watch"
+
+beforeEach(() => void vi.useFakeTimers())
+afterEach(() => void vi.useRealTimers())
+
+function world(parents: Record<string, string> = {}) {
+  let push: (event: ServerEvent) => void = () => {}
+  let signal: AbortSignal | undefined
+  let subscriptions = 0
+  let breakNow: () => void = () => {}
+  const ctx = {
+    location: { directory: "/work" },
+    event: {
+      subscribe(options: { signal: AbortSignal }) {
+        subscriptions++
+        signal = options.signal
+        const queue: ServerEvent[] = []
+        let wake: () => void = () => {}
+        let broken = false
+        push = (event) => (queue.push(event), wake())
+        breakNow = () => ((broken = true), wake())
+        return (async function* () {
+          for (;;) {
+            if (broken) throw new Error("stream")
+            const next = queue.shift()
+            if (next) yield next
+            else await new Promise<void>((resolve) => (wake = resolve))
+          }
+        })()
+      },
+    },
+  } as unknown as ServerContext
+  const changed: string[] = []
+  const touched: string[] = []
+  const forgotten: string[] = []
+  const watch = startWatch(ctx, { changed: (id) => changed.push(id), touch: (id) => touched.push(id), forget: (id) => forgotten.push(id), parentOf: (id) => parents[id] })
+  const send = async (type: string, data: Record<string, unknown> = { sessionID: "root" }, directory = "/work") => {
+    push({ type, data, location: { directory } })
+    await vi.advanceTimersByTimeAsync(0)
+  }
+  return { changed, touched, forgotten, watch, send, signal: () => signal!, subscriptions: () => subscriptions, breakNow: () => breakNow() }
+}
+
+test("a burst of events gives one notice, 150 ms after the first", async () => {
+  const { changed, send } = world()
+  for (let i = 0; i < 10; i++) {
+    await send("session.tool.called")
+    await vi.advanceTimersByTimeAsync(10)
+  }
+  expect(changed).toEqual([])
+  await vi.advanceTimersByTimeAsync(60)
+  expect(changed).toEqual(["root"])
+  await send("session.tool.success")
+  await vi.advanceTimersByTimeAsync(150)
+  expect(changed).toEqual(["root", "root"])
+})
+
+test("text being written, and other folders' events, are not a change", async () => {
+  const { changed, send } = world()
+  await send("session.text.delta")
+  await send("session.tool.input.delta")
+  await send("session.tool.called", { sessionID: "other" }, "/elsewhere")
+  await vi.advanceTimersByTimeAsync(500)
+  expect(changed).toEqual([])
+})
+
+test("a subagent's change is its parent's too, even from another folder", async () => {
+  const { changed, touched, send } = world({ kid: "root" })
+  await send("session.tool.called", { sessionID: "kid" }, "/elsewhere")
+  await vi.advanceTimersByTimeAsync(150)
+  expect(touched).toEqual(["kid"])
+  expect([...changed].sort()).toEqual(["kid", "root"])
+})
+
+test("a new subagent, a permission and a question count", async () => {
+  const { changed, send } = world()
+  await send("session.created", { sessionID: "new", parentID: "root" })
+  await vi.advanceTimersByTimeAsync(150)
+  expect([...changed].sort()).toEqual(["new", "root"])
+  await send("form.created", { form: { id: "f", sessionID: "s2" } })
+  await send("permission.asked", { id: "p", sessionID: "s3" })
+  await vi.advanceTimersByTimeAsync(150)
+  expect(changed.slice(2)).toEqual(["s2", "s3"])
+})
+
+test("a committed revert and a deleted session are forgotten", async () => {
+  const { forgotten, send } = world()
+  await send("session.revert.committed")
+  await send("session.deleted", { sessionID: "gone" })
+  expect(forgotten).toEqual(["root", "gone"])
+})
+
+test("a stream that breaks is taken up again", async () => {
+  const { changed, send, breakNow, subscriptions } = world()
+  breakNow()
+  await vi.advanceTimersByTimeAsync(1000)
+  expect(subscriptions()).toBe(2)
+  await send("session.tool.called")
+  await vi.advanceTimersByTimeAsync(150)
+  expect(changed).toEqual(["root"])
+})
+
+test("closing stops the stream and the notices on their way", async () => {
+  const { changed, send, watch, signal, breakNow, subscriptions } = world()
+  await send("session.tool.called")
+  watch.close()
+  expect(signal().aborted).toBe(true)
+  breakNow()
+  await vi.advanceTimersByTimeAsync(5000)
+  expect(changed).toEqual([])
+  expect(subscriptions()).toBe(1)
+})

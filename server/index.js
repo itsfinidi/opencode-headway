@@ -16,6 +16,14 @@ function guard(name, fn, fallback) {
     return fallback;
   }
 }
+function guardAsync(name, fn) {
+  try {
+    const result = fn();
+    if (isThenable(result)) result.then(void 0, (error) => record(name, error));
+  } catch (error) {
+    record(name, error);
+  }
+}
 function isThenable(value) {
   try {
     return (typeof value === "object" || typeof value === "function") && value !== null && typeof value.then === "function";
@@ -52,6 +60,269 @@ function parseTasks(input) {
     if (typeof content !== "string" || content.trim() === "") return [];
     return [{ text: content, status: STATUSES.has(status) ? status : "pending" }];
   });
+}
+function buildPlan(updates, stops) {
+  let plan;
+  for (const update of updates) {
+    if (update.tasks.length === 0) {
+      plan = void 0;
+      continue;
+    }
+    const before = plan && match(plan.tasks, update.tasks);
+    const tasks = update.tasks.map((task, index) => advance(before?.[index], task, update.at, stops));
+    plan = { startedAt: before && plan ? plan.startedAt : update.at, updatedAt: update.at, tasks };
+  }
+  return plan;
+}
+function match(old, next) {
+  const free = new Set(old);
+  const found = next.map((task) => {
+    for (const each of free)
+      if (each.text === task.text) {
+        free.delete(each);
+        return each;
+      }
+    return void 0;
+  });
+  if (found.every((each) => each === void 0)) return void 0;
+  if (old.length !== next.length) return found;
+  return found.map((each, index) => each ?? (free.has(old[index]) ? old[index] : void 0));
+}
+function advance(before, { text: text2, status }, at, stops) {
+  if (status === "pending") return { text: text2, status };
+  if (status === "in_progress") return { text: text2, status, start: before?.status === "in_progress" ? before.start ?? at : at };
+  if (before?.status === status) return { ...before, text: text2 };
+  const start = before?.status === "in_progress" ? before.start : void 0;
+  if (start === void 0) return { text: text2, status, end: at };
+  return { text: text2, status, start, end: at, ...stoppedBetween(stops, start, at) ? {} : { ms: at - start } };
+}
+var stoppedBetween = (stops, from, to) => stops.some((stop) => stop > from && stop < to);
+
+// src/model/progress.ts
+function buildProgress(facts) {
+  const { title, waits } = facts;
+  const agents = facts.agents.map((agent) => toAgent(agent, waits));
+  const stops = facts.idles.filter(({ at }) => !facts.agents.some((agent) => workingAt(agent, at))).map(({ at }) => at);
+  const plan = buildPlan(facts.updates, stops);
+  if (!plan) return { state: "none", strip: false, title, tasks: [], done: 0, total: 0, agents, waits };
+  const { tasks } = plan;
+  const total = tasks.filter((task) => task.status !== "cancelled").length;
+  const done = tasks.filter((task) => task.status === "completed").length;
+  const { state, strip } = stateOf(facts, plan, done === total);
+  const progress = { state, strip: strip && total > 0, title, tasks, done, total, agents, waits };
+  if (state === "done") {
+    if (!stoppedBetween(stops, plan.startedAt, plan.updatedAt)) progress.ms = plan.updatedAt - plan.startedAt;
+    return progress;
+  }
+  const inHand = tasks.findIndex((task) => task.status === "in_progress");
+  progress.current = inHand !== -1 ? inHand : tasks.findIndex((task) => task.status === "pending");
+  if (state === "working" && facts.action) progress.action = facts.action;
+  return progress;
+}
+function stateOf(facts, plan, finished) {
+  const asked = facts.prompts.findLast(({ at, first }) => first && !facts.agents.some((agent) => workingAt(agent, at)));
+  const ours = asked === void 0 || plan.updatedAt > asked.at;
+  if (finished) return { state: "done", strip: ours };
+  const agents = facts.agents.some((agent) => agent.running);
+  if (!ours) return facts.running || agents ? { state: "previous", strip: true } : { state: "paused", strip: false };
+  if (facts.running) return { state: "working", strip: true };
+  if (agents) return { state: "waiting-agents", strip: true };
+  return { state: facts.idles.at(-1)?.outcome === "failed" ? "failed" : "paused", strip: true };
+}
+var workingAt = (agent, at) => agent.runs.some(({ from, to }) => from <= at && (to === void 0 || at < to));
+function toAgent({ id, name, text: text2, running, runs, action }, waits) {
+  const last = runs.at(-1);
+  const agent = { id, name, text: text2, status: running ? "running" : "done", startedAt: last?.from ?? 0 };
+  if (!running && last?.to !== void 0) agent.endedAt = last.to;
+  const wait = waits.find((each) => each.sessionID === id);
+  if (wait) return { ...agent, status: "waiting", waitsFor: wait.what };
+  if (running && action) agent.action = action;
+  return agent;
+}
+
+// src/rpc.ts
+var SESSION = { type: "object", additionalProperties: false, required: ["sessionID"], properties: { sessionID: { type: "string" } } };
+var Headway = {
+  id: "headway",
+  methods: {
+    /** The session's progress, as `Snapshot`. */
+    snapshot: { input: SESSION, output: { type: "object" } }
+  },
+  events: {
+    /** The session's progress may have changed. */
+    updated: { schema: SESSION }
+  }
+};
+
+// src/model/text.ts
+function oneLine(text2, max = Infinity) {
+  const line = text2.replace(/\s+/g, " ").trim();
+  const letters = [...line];
+  return letters.length > max ? `${letters.slice(0, max - 1).join("").trimEnd()}…` : line;
+}
+
+// src/model/action.ts
+var MAX_DETAIL = 60;
+var KINDS = {
+  read: ["read", "path"],
+  edit: ["edit", "path"],
+  write: ["edit", "path"],
+  patch: ["edit", "path"],
+  shell: ["run", "command"],
+  glob: ["search", "pattern"],
+  grep: ["search", "pattern"],
+  websearch: ["search", "query"],
+  webfetch: ["web", "url"],
+  subagent: ["delegate", "description"]
+};
+function describeTool(name, input) {
+  const [kind, field] = (Object.hasOwn(KINDS, name) ? KINDS[name] : void 0) ?? ["other", ""];
+  if (kind === "other") return { kind, detail: oneLine(name, MAX_DETAIL) };
+  const value = typeof input === "object" && input !== null ? input[field] : void 0;
+  const detail = typeof value === "string" ? oneLine(shorten(field, value), MAX_DETAIL) : "";
+  return detail === "" ? { kind } : { kind, detail };
+}
+function shorten(field, value) {
+  if (field === "path") return value.split(/[\\/]/).findLast((part) => part !== "") ?? value;
+  if (field === "command") return value.trim().split("\n")[0];
+  if (field === "url") return /^[a-z]+:\/\/(?:[^/@]*@)?([^/?#]+)/i.exec(value)?.[1] ?? "";
+  return value;
+}
+
+// src/server/facts.ts
+var MAX_SESSIONS = 50;
+var MAX_AGENTS = 20;
+var MAX_WAIT = 60;
+var LIST = "todowrite";
+var History = class {
+  #entries = /* @__PURE__ */ new Map();
+  action;
+  add(messages) {
+    this.action = void 0;
+    for (const message of messages) {
+      this.#entries.set(message.id, toEntry(message));
+      const running = tools(message).findLast((tool) => tool.state.status === "running" && tool.name !== LIST);
+      if (running) this.action = describeTool(running.name, running.state.input);
+    }
+  }
+  /** Oldest first, up to the message a staged revert goes back to. */
+  entries(boundary) {
+    const until = boundary === void 0 ? Infinity : this.#entries.get(boundary)?.at ?? -Infinity;
+    return [...this.#entries.values()].filter(({ at }) => at < until).sort((a, b) => a.at - b.at);
+  }
+};
+function createFacts(ctx) {
+  const kept = /* @__PURE__ */ new Map();
+  const parentOf = (sessionID) => {
+    for (const [id, { agents }] of kept) if (agents.has(sessionID)) return id;
+    return void 0;
+  };
+  const stale = /* @__PURE__ */ new Set();
+  const keep = (sessionID) => {
+    const own = kept.get(sessionID) ?? { history: new History(), agents: /* @__PURE__ */ new Map() };
+    kept.delete(sessionID);
+    kept.set(sessionID, own);
+    if (kept.size > MAX_SESSIONS) {
+      const [oldest, { agents }] = kept.entries().next().value;
+      for (const id of agents.keys()) stale.delete(id);
+      kept.delete(oldest);
+    }
+    return own;
+  };
+  async function readAgent(own, session) {
+    let history = own.agents.get(session.id);
+    if (!history || stale.has(session.id)) {
+      history ??= new History();
+      own.agents.set(session.id, history);
+      stale.delete(session.id);
+      history.add(await ctx.session.context({ sessionID: session.id }));
+    }
+    const running = isRunning(session);
+    const agent = { id: session.id, name: session.agent ?? "subagent", text: oneLine(session.title ?? ""), running, runs: runsOf(history.entries(), running, session.time.created) };
+    if (running && history.action) agent.action = history.action;
+    return agent;
+  }
+  async function waitsOf(sessionID) {
+    const [permissions, forms] = await Promise.all([ctx.permission.list({ sessionID }), ctx.session.form.list({ sessionID })]);
+    return [
+      ...permissions.map(({ action, resources }) => ({ sessionID, kind: "permission", what: oneLine(`${action} ${resources[0] ?? ""}`, MAX_WAIT) })),
+      ...forms.map(({ title }) => ({ sessionID, kind: "question", what: oneLine(title ?? "", MAX_WAIT) }))
+    ];
+  }
+  return {
+    parentOf,
+    touch(sessionID) {
+      if (parentOf(sessionID) !== void 0) stale.add(sessionID);
+    },
+    forget(sessionID) {
+      kept.delete(sessionID);
+      const parent = parentOf(sessionID);
+      if (parent !== void 0) kept.get(parent)?.agents.delete(sessionID);
+    },
+    async read(sessionID) {
+      const own = keep(sessionID);
+      const [session, messages, children] = await Promise.all([
+        ctx.session.get({ sessionID }),
+        ctx.session.context({ sessionID }),
+        ctx.session.list({ parentID: sessionID, limit: MAX_AGENTS, order: "desc" })
+      ]);
+      own.history.add(messages);
+      const [agents, waits] = await Promise.all([
+        Promise.all(children.data.map((child) => readAgent(own, child))),
+        Promise.all([sessionID, ...children.data.map(({ id }) => id)].map(waitsOf))
+      ]);
+      const running = isRunning(session);
+      const facts = { title: oneLine(session.title ?? ""), running, ...sorted(own.history.entries(session.revert?.messageID)), agents, waits: waits.flat() };
+      if (running && own.history.action) facts.action = own.history.action;
+      return facts;
+    }
+  };
+}
+var isRunning = ({ time }) => time.busy !== void 0 && time.busy > (time.idle ?? -1);
+function sorted(entries) {
+  const updates = [];
+  const prompts = [];
+  const idles = [];
+  let first = true;
+  for (const entry of entries) {
+    if (entry.kind === "said") updates.push(...entry.updates);
+    else if (entry.kind === "prompt") {
+      prompts.push({ at: entry.at, first });
+      first = false;
+    } else if (entry.kind === "idle") {
+      idles.push({ at: entry.at, outcome: entry.outcome });
+      first = true;
+    }
+  }
+  return { updates, prompts, idles };
+}
+function runsOf(entries, running, created) {
+  const runs = [];
+  let open;
+  let last = created;
+  for (const { kind, at } of entries) {
+    if (kind === "other") continue;
+    last = at;
+    if (kind === "idle") {
+      if (open) open.to = at;
+      open = void 0;
+    } else if (!open) runs.push(open = { from: at });
+  }
+  if (!running && open) open.to = last;
+  if (running && !open) runs.push({ from: last });
+  return runs;
+}
+function tools(message) {
+  if (message.type !== "assistant" || !Array.isArray(message.content)) return [];
+  return message.content.filter((part) => part.type === "tool");
+}
+function toEntry(message) {
+  const at = message.time.created;
+  if (message.type === "user") return { kind: "prompt", at };
+  if (message.type === "idle") return { kind: "idle", at, outcome: message.outcome === "failed" || message.outcome === "interrupted" ? message.outcome : "succeeded" };
+  if (message.type !== "assistant") return { kind: message.type === "synthetic" ? "woken" : "other", at };
+  const updates = tools(message).filter((tool) => tool.name === LIST && tool.state.status === "completed").map((tool) => ({ id: tool.id, at: tool.time.completed ?? tool.time.created, tasks: parseTasks(tool.state.input) }));
+  return { kind: "said", at, updates };
 }
 
 // src/server/guide.ts
@@ -121,11 +392,106 @@ async function startGuide(ctx) {
   );
 }
 
+// src/server/watch.ts
+var COALESCE_MS = 150;
+var RETRY_MS = 1e3;
+var TYPES = [
+  "session.execution.started",
+  "session.execution.succeeded",
+  "session.execution.failed",
+  "session.execution.interrupted",
+  "session.step.started",
+  "session.tool.called",
+  "session.tool.success",
+  "session.tool.failed",
+  "session.created",
+  "session.deleted",
+  "session.renamed",
+  "session.inbox.delivered",
+  "session.compaction.ended",
+  "session.revert.staged",
+  "session.revert.cleared",
+  "session.revert.committed",
+  "permission.asked",
+  "permission.replied",
+  "form.created",
+  "form.replied",
+  "form.cancelled"
+];
+var KNOWN = new Set(TYPES);
+function startWatch(ctx, handlers) {
+  const controller = new AbortController();
+  const { signal } = controller;
+  const timers = /* @__PURE__ */ new Map();
+  const notify = (sessionID) => {
+    if (signal.aborted || timers.has(sessionID)) return;
+    timers.set(
+      sessionID,
+      setTimeout(() => {
+        timers.delete(sessionID);
+        guard("server.notify", () => handlers.changed(sessionID), void 0);
+      }, COALESCE_MS)
+    );
+  };
+  const take = ({ type, data = {}, location }) => {
+    if (!KNOWN.has(type)) return;
+    const sessionID = text(data.sessionID) ?? text(data.form?.sessionID);
+    if (sessionID === void 0) return;
+    const parent = text(data.parentID) ?? handlers.parentOf(sessionID);
+    if (location?.directory !== ctx.location.directory && handlers.parentOf(sessionID) === void 0) return;
+    if (type === "session.revert.committed" || type === "session.deleted") handlers.forget(sessionID);
+    else if (parent !== void 0) handlers.touch(sessionID);
+    notify(sessionID);
+    if (parent !== void 0) notify(parent);
+  };
+  void (async () => {
+    while (!signal.aborted) {
+      try {
+        for await (const event of ctx.event.subscribe({ types: TYPES, signal })) {
+          if (signal.aborted) return;
+          guard("server.event", () => take(event), void 0);
+        }
+      } catch (error) {
+        guard("server.events", () => {
+          throw error;
+        }, void 0);
+      }
+      if (signal.aborted) return;
+      await new Promise((resolve) => setTimeout(resolve, RETRY_MS));
+    }
+  })();
+  return {
+    close() {
+      controller.abort();
+      for (const timer of timers.values()) clearTimeout(timer);
+      timers.clear();
+    }
+  };
+}
+var text = (value) => typeof value === "string" && value !== "" ? value : void 0;
+
 // src/server/index.ts
 var index_default = {
   id: "opencode-headway",
   async setup(ctx) {
-    await startGuide(ctx);
+    await guard("server.guide", () => startGuide(ctx), Promise.resolve());
+    const facts = createFacts(ctx);
+    const registration = await ctx.rpc.register(Headway, {
+      async snapshot(input) {
+        try {
+          return buildProgress(await facts.read(input.sessionID));
+        } catch {
+          throw new Error("unavailable");
+        }
+      }
+    });
+    const watch = startWatch(ctx, {
+      changed: (sessionID) => guardAsync("server.emit", () => registration.events.emit("updated", { sessionID })),
+      touch: facts.touch,
+      forget: facts.forget,
+      parentOf: facts.parentOf
+    });
+    return () => watch.close();
   }
 };
 export {
