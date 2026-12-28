@@ -1,6 +1,5 @@
 // The panel: the task in hand, large, then what comes next and what is done.
 import type { FeedState } from "../client/feed"
-import { oneLine } from "../model/text"
 import type { Agent, Progress, Task } from "../model/types"
 import type { Phrases } from "../phrases"
 import { agentRow, count, mark, segments, words } from "./parts"
@@ -48,7 +47,7 @@ const message = (ui: Ui, title: string, hint: string) =>
 
 function card(ui: Ui, x: Phrases, progress: Progress, sessionID: string, agents: readonly Agent[], now: number, moves: boolean): UiNode {
   const finished = progress.state === "done"
-  const detail = secondLine(x, progress)
+  const detail = x.summary(progress)
   const waits = progress.waits.filter((wait) => wait.sessionID === sessionID)
   return ui.col({ w: "full", gap: 12, pad: 14, radius: 12, fill: finished ? "status-success-bg" : "surface-1", border: "border-weak" }, [
     ui.col({ w: "full", gap: 5 }, [
@@ -63,12 +62,6 @@ function card(ui: Ui, x: Phrases, progress: Progress, sessionID: string, agents:
     ),
     ...(agents.length > 0 ? [ui.divider(), ui.col({ w: "full", gap: 2 }, agents.map((agent) => agentRow(ui, x, agent, now, moves)))] : []),
   ])
-}
-
-function secondLine(x: Phrases, progress: Progress): string {
-  if (progress.state === "done") return [x.t("tasks", { count: progress.done }), x.detail(progress)].filter(Boolean).join(" ")
-  if (progress.state === "previous") return oneLine(progress.tasks[progress.current ?? -1]?.text ?? "")
-  return x.detail(progress)
 }
 
 function list(ui: Ui, x: Phrases, title: string, tasks: readonly Task[]): UiNode | null {

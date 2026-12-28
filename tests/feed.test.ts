@@ -80,10 +80,12 @@ test("a server without Headway is not asked again until something may have chang
   await no(0, true)
   expect(feed.state()).toEqual({ status: "missing", sessionID: "a" })
   expect(timers).toEqual([])
-  feed.changed("a")
   expect(asked).toHaveLength(1)
   feed.reconnected()
-  await ok(1)
+  await no(1, true)
+  // Only Headway sends this: it has been loaded since.
+  feed.changed("a")
+  await ok(2)
   expect(feed.state()).toMatchObject({ status: "ready" })
 })
 

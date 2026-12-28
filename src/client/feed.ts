@@ -103,7 +103,7 @@ export function createFeed({ snapshot, delay }: FeedDeps): Feed {
       void read()
     },
     changed(sessionID) {
-      if (sessionID === target?.sessionID && state.status !== "missing") void read()
+      if (sessionID === target?.sessionID) void read()
     },
     reconnected: () => void read(),
     state: () => state,

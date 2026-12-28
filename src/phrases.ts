@@ -11,6 +11,8 @@ export interface Phrases {
   headline(progress: Progress): string
   /** What goes on now; "" when there is nothing to add. */
   detail(progress: Progress): string
+  /** The line under the headline where there is room for the whole plan. */
+  summary(progress: Progress): string
   action(action: Action): string
   count(progress: Progress, short?: boolean): string
   waits(count: number): string
@@ -30,31 +32,37 @@ export function createPhrases(t: T): Phrases {
     const [h, m, s] = [Math.floor(seconds / 3600), Math.floor(seconds / 60) % 60, seconds % 60]
     return h > 0 ? `${h}:${two(m)}:${two(s)}` : `${m}:${two(s)}`
   }
+  const detail = (progress: Progress) => {
+    switch (progress.state) {
+      case "working":
+        return progress.action ? action(progress.action) : ""
+      case "waiting-agents":
+        return t("state.waiting", { count: progress.agents.filter((agent) => agent.status !== "done").length })
+      case "paused":
+        return t("state.paused")
+      case "failed":
+        return t("state.failed")
+      case "done":
+        return progress.ms === undefined ? "" : t("state.done.time", { time: duration(progress.ms) })
+      default:
+        return ""
+    }
+  }
+  const task = ({ tasks, current }: Progress) => oneLine(tasks[current ?? -1]?.text ?? "")
   return {
     t,
     action,
+    detail,
     duration,
     waitsFor,
     headline(progress) {
       if (progress.state === "done") return t("state.done")
       if (progress.state === "previous") return t("state.previous")
-      return oneLine(progress.tasks[progress.current ?? -1]?.text ?? "")
+      return task(progress)
     },
-    detail(progress) {
-      switch (progress.state) {
-        case "working":
-          return progress.action ? action(progress.action) : ""
-        case "waiting-agents":
-          return t("state.waiting", { count: progress.agents.filter((agent) => agent.status !== "done").length })
-        case "paused":
-          return t("state.paused")
-        case "failed":
-          return t("state.failed")
-        case "done":
-          return progress.ms === undefined ? "" : t("state.done.time", { time: duration(progress.ms) })
-        default:
-          return ""
-      }
+    summary(progress) {
+      if (progress.state === "done") return [t("tasks", { count: progress.done }), detail(progress)].filter(Boolean).join(" ")
+      return progress.state === "previous" ? task(progress) : detail(progress)
     },
     count: ({ done, total }, short) => (short ? `${done}/${total}` : t("count", { done, total })),
     waits: (count) => t("waits", { count }),

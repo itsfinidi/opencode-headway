@@ -33,7 +33,15 @@ test("Desktop gets one catalog per language", () => {
   for (const [lang, texts] of Object.entries(messages)) expect(JSON.parse(read(`gui/locales/${lang}.json`)), lang).toEqual(texts)
 })
 
-const OUTPUT = ["server/index.js", "gui/init.js", "gui/locales/en.json", "gui/locales/es.json"]
+test("the terminal part is one module, with its JSX left for the terminal to compile", () => {
+  const code = read("tui/index.tsx")
+  expect(code.split("\n")[0]).toBe("/** @jsxImportSource @opentui/solid */")
+  expect(code.split("\n")[1]).toMatch(/generated/i)
+  expect(code).toContain("<text")
+  expect([...new Set(imported(code))].sort()).toEqual(["@opencode/plugin/tui", "@opentui/core", "solid-js"])
+})
+
+const OUTPUT = ["tui/index.tsx", "server/index.js", "gui/init.js", "gui/locales/en.json", "gui/locales/es.json"]
 
 test("building again changes nothing", () => {
   const before = OUTPUT.map(read)

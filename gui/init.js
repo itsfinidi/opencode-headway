@@ -61,7 +61,7 @@ function createFeed({ snapshot, delay }) {
       void read();
     },
     changed(sessionID) {
-      if (sessionID === target?.sessionID && state.status !== "missing") void read();
+      if (sessionID === target?.sessionID) void read();
     },
     reconnected: () => void read(),
     state: () => state,
@@ -131,14 +131,14 @@ function describe(error) {
 
 // src/model/text.ts
 function oneLine(text, max = Infinity) {
-  const line = text.replace(/\s+/g, " ").trim();
+  const line = text.replace(/[\s\p{Cc}]+/gu, " ").trim();
   const letters = [...line];
   return letters.length > max ? `${letters.slice(0, max - 1).join("").trimEnd()}…` : line;
 }
 
 // src/phrases.ts
 function createPhrases(t) {
-  const action = ({ kind, detail }) => detail ? t(`action.${kind}`, { detail }) : t(`action.${kind}.none`);
+  const action = ({ kind, detail: detail2 }) => detail2 ? t(`action.${kind}`, { detail: detail2 }) : t(`action.${kind}.none`);
   const waitsFor = (what) => t("waits.for", { what: what || t("wait.question") });
   const duration = (ms) => {
     const seconds = Math.max(0, Math.floor(ms / 1e3));
@@ -146,31 +146,37 @@ function createPhrases(t) {
     const [h, m, s] = [Math.floor(seconds / 3600), Math.floor(seconds / 60) % 60, seconds % 60];
     return h > 0 ? `${h}:${two(m)}:${two(s)}` : `${m}:${two(s)}`;
   };
+  const detail = (progress) => {
+    switch (progress.state) {
+      case "working":
+        return progress.action ? action(progress.action) : "";
+      case "waiting-agents":
+        return t("state.waiting", { count: progress.agents.filter((agent) => agent.status !== "done").length });
+      case "paused":
+        return t("state.paused");
+      case "failed":
+        return t("state.failed");
+      case "done":
+        return progress.ms === void 0 ? "" : t("state.done.time", { time: duration(progress.ms) });
+      default:
+        return "";
+    }
+  };
+  const task2 = ({ tasks, current }) => oneLine(tasks[current ?? -1]?.text ?? "");
   return {
     t,
     action,
+    detail,
     duration,
     waitsFor,
     headline(progress) {
       if (progress.state === "done") return t("state.done");
       if (progress.state === "previous") return t("state.previous");
-      return oneLine(progress.tasks[progress.current ?? -1]?.text ?? "");
+      return task2(progress);
     },
-    detail(progress) {
-      switch (progress.state) {
-        case "working":
-          return progress.action ? action(progress.action) : "";
-        case "waiting-agents":
-          return t("state.waiting", { count: progress.agents.filter((agent) => agent.status !== "done").length });
-        case "paused":
-          return t("state.paused");
-        case "failed":
-          return t("state.failed");
-        case "done":
-          return progress.ms === void 0 ? "" : t("state.done.time", { time: duration(progress.ms) });
-        default:
-          return "";
-      }
+    summary(progress) {
+      if (progress.state === "done") return [t("tasks", { count: progress.done }), detail(progress)].filter(Boolean).join(" ");
+      return progress.state === "previous" ? task2(progress) : detail(progress);
     },
     count: ({ done, total }, short) => short ? `${done}/${total}` : t("count", { done, total }),
     waits: (count2) => t("waits", { count: count2 }),
@@ -301,7 +307,7 @@ var message = (ui2, title, hint) => ui2.col({ w: "full", gap: 5 }, [
 ]);
 function card(ui2, x, progress, sessionID, agents, now, moves) {
   const finished = progress.state === "done";
-  const detail = secondLine(x, progress);
+  const detail = x.summary(progress);
   const waits = progress.waits.filter((wait) => wait.sessionID === sessionID);
   return ui2.col({ w: "full", gap: 12, pad: 14, radius: 12, fill: finished ? "status-success-bg" : "surface-1", border: "border-weak" }, [
     ui2.col({ w: "full", gap: 5 }, [
@@ -316,11 +322,6 @@ function card(ui2, x, progress, sessionID, agents, now, moves) {
     ),
     ...agents.length > 0 ? [ui2.divider(), ui2.col({ w: "full", gap: 2 }, agents.map((agent) => agentRow(ui2, x, agent, now, moves)))] : []
   ]);
-}
-function secondLine(x, progress) {
-  if (progress.state === "done") return [x.t("tasks", { count: progress.done }), x.detail(progress)].filter(Boolean).join(" ");
-  if (progress.state === "previous") return oneLine(progress.tasks[progress.current ?? -1]?.text ?? "");
-  return x.detail(progress);
 }
 function list(ui2, x, title, tasks) {
   if (tasks.length === 0) return null;

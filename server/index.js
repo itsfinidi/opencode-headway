@@ -156,7 +156,7 @@ var Headway = {
 
 // src/model/text.ts
 function oneLine(text2, max = Infinity) {
-  const line = text2.replace(/\s+/g, " ").trim();
+  const line = text2.replace(/[\s\p{Cc}]+/gu, " ").trim();
   const letters = [...line];
   return letters.length > max ? `${letters.slice(0, max - 1).join("").trimEnd()}…` : line;
 }
