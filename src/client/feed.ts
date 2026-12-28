@@ -44,7 +44,7 @@ const IDLE: FeedState = { status: "idle" }
 export function createFeed({ snapshot, delay }: FeedDeps): Feed {
   let state: FeedState = IDLE
   let target: Target | undefined
-  /** Goes up with every session opened: an answer to an older one is dropped. */
+  /** Goes up with every session opened and every new connection: an answer from before is dropped. */
   let generation = 0
   let reading = false
   let again = false
@@ -105,7 +105,12 @@ export function createFeed({ snapshot, delay }: FeedDeps): Feed {
     changed(sessionID) {
       if (sessionID === target?.sessionID) void read()
     },
-    reconnected: () => void read(),
+    reconnected() {
+      // What was asked over the old connection may never be answered.
+      generation++
+      reading = false
+      void read()
+    },
     state: () => state,
     onChange(fn) {
       listeners.add(fn)

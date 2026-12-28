@@ -118,6 +118,17 @@ test("while a retry waits, a change or a new connection asks at once, and the re
   expect(feed.state()).toMatchObject({ status: "ready" })
 })
 
+test("a new connection doesn't wait for an answer the old one may never give", async () => {
+  const { feed, asked, ok } = world()
+  feed.open(A)
+  feed.reconnected()
+  expect(asked).toHaveLength(2)
+  await ok(1, "new")
+  await ok(0, "old")
+  expect(feed.state()).toMatchObject({ status: "ready", progress: { title: "new" } })
+  expect(asked).toHaveLength(2)
+})
+
 test("opening the same session again does nothing; the same one in another folder does", async () => {
   const { feed, asked, ok } = world()
   feed.open(A)

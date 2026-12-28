@@ -63,7 +63,11 @@ function createFeed({ snapshot, delay }) {
     changed(sessionID) {
       if (sessionID === target?.sessionID) void read();
     },
-    reconnected: () => void read(),
+    reconnected() {
+      generation++;
+      reading = false;
+      void read();
+    },
     state: () => state,
     onChange(fn) {
       listeners.add(fn);
