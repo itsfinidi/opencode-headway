@@ -1,6 +1,7 @@
 // A made-up model for dev/check.mjs: it follows the script named in the last message of the user
 // ("HW:plan"), one step per finished tool call. An answer marked `hold` waits for `release()`.
 import { createServer } from "node:http"
+import { demo } from "./demo.mjs"
 
 const [P, N, D] = ["pending", "in_progress", "completed"]
 export const TASKS = ["Revisar el acceso actual", "Crear la conexión con Google", "Guardar la sesión", "Añadir el botón de entrada", "Escribir y pasar las pruebas", "Actualizar la guía"]
@@ -21,6 +22,22 @@ export const SCRIPTS = {
   agents: [list(D, N, P), child("sleeper", "Mirar qué librerías sirven")],
   sleeper: [["shell", { command: "npm run child", description: "x" }]],
   empty: [["todowrite", { todos: [] }]],
+}
+
+/** The next step of the pictures' conversation (dev/demo.mjs), with what the model says before it. */
+function pictured({ messages = [], tools = [] }) {
+  if (tools.length === 0) return undefined
+  const done = messages.filter((message) => message.role === "tool").length
+  for (const { prompt, child: errand, childTitle, tasks, said } of Object.values(demo)) {
+    const asked = messages.filter((message) => message.role === "user").map(text)
+    if (asked.some((each) => each.includes(errand))) return { call: SCRIPTS.child[done], said: "" }
+    if (!asked.some((each) => each.includes(prompt))) continue
+    const plan = (at) => ["todowrite", { todos: tasks.map((content, i) => ({ content, status: i < at ? D : i === at ? N : P })) }]
+    const steps = tasks.flatMap((_, at) => [[plan(at), said[at]], ...(at === 4 ? [[["subagent", { agent: "general", description: childTitle, prompt: errand }], ""]] : []), [test, ""]])
+    const [call, says] = [...steps, [plan(tasks.length), ""]][done] ?? [undefined, said.at(-1)]
+    return { call, said: says }
+  }
+  return undefined
 }
 
 const text = (message) => (typeof message?.content === "string" ? message.content : (message?.content ?? []).map((part) => part.text ?? "").join(" "))
@@ -48,7 +65,8 @@ export async function startProvider(port) {
       body = JSON.parse(Buffer.concat(chunks).toString())
     } catch {}
     requests.push(body)
-    const step = next(body)
+    const shown = pictured(body)
+    const step = shown?.call ?? next(body)
     if (step?.fail) {
       response.writeHead(400, { "content-type": "application/json" })
       return response.end(JSON.stringify({ error: { message: "made-up failure", type: "invalid_request_error" } }))
@@ -57,7 +75,7 @@ export async function startProvider(port) {
     const call = Array.isArray(step) ? { index: 0, id: `call_${++id}`, type: "function", function: { name: step[0], arguments: JSON.stringify(step[1]) } } : undefined
     response.writeHead(200, { "content-type": "text/event-stream" })
     const send = (delta, finish) => response.write(`data: ${JSON.stringify({ id: "x", object: "chat.completion.chunk", created: 1, model: "echo", choices: [{ index: 0, delta, finish_reason: finish }], usage: { prompt_tokens: 1, completion_tokens: 1, total_tokens: 2 } })}\n\n`)
-    send({ role: "assistant", content: call ? "Sigo con el plan." : (summary(body) ?? "Listo."), ...(call ? { tool_calls: [call] } : {}) }, null)
+    send({ role: "assistant", content: shown ? shown.said : call ? "Sigo con el plan." : (summary(body) ?? "Listo."), ...(call ? { tool_calls: [call] } : {}) }, null)
     send({}, call ? "tool_calls" : "stop")
     response.end("data: [DONE]\n\n")
   })

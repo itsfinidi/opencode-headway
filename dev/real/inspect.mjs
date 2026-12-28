@@ -13,44 +13,54 @@ export async function connectInspector(path, { timeout = 60_000 } = {}) {
     if (waited > timeout) throw new Error(`No inspect socket at ${path}`)
     await sleep(200)
   }
-  const socket = createConnection(path)
-  await new Promise((resolve, reject) => {
-    socket.once("connect", resolve)
-    socket.once("error", reject)
-  })
-  let buffer = ""
+  let socket
   const waiting = new Map()
   let next = 1
-  socket.setEncoding("utf8")
-  socket.on("data", (chunk) => {
-    buffer += chunk
-    for (let end = buffer.indexOf("\n"); end >= 0; end = buffer.indexOf("\n")) {
-      const line = buffer.slice(0, end)
-      buffer = buffer.slice(end + 1)
-      if (!line.trim()) continue
-      const message = JSON.parse(line)
-      const done = waiting.get(message.id)
-      if (!done) continue
-      waiting.delete(message.id)
-      done(message)
+  /** The app closes a connection nobody has used for a minute: the next request opens another. */
+  async function connected() {
+    if (socket) return socket
+    const fresh = createConnection(path)
+    await new Promise((resolve, reject) => {
+      fresh.once("connect", resolve)
+      fresh.once("error", reject)
+    })
+    let buffer = ""
+    fresh.setEncoding("utf8")
+    fresh.on("data", (chunk) => {
+      buffer += chunk
+      for (let end = buffer.indexOf("\n"); end >= 0; end = buffer.indexOf("\n")) {
+        const line = buffer.slice(0, end)
+        buffer = buffer.slice(end + 1)
+        if (!line.trim()) continue
+        const message = JSON.parse(line)
+        waiting.get(message.id)?.resolve(message)
+      }
+    })
+    fresh.on("error", () => {})
+    const lost = () => {
+      if (socket !== fresh) return
+      socket = undefined
+      for (const each of waiting.values()) each.reject(new Error("the app closed the inspect connection"))
     }
-  })
-  socket.on("error", () => {})
+    fresh.on("end", lost)
+    fresh.on("close", lost)
+    return (socket = fresh)
+  }
+  await connected()
   let chain = Promise.resolve()
   async function call(method, params = {}) {
     const id = next++
-    const reply = new Promise((resolve, reject) => {
-      const timer = setTimeout(() => {
-        waiting.delete(id)
-        reject(new Error(`inspect ${method}: no answer`))
-      }, 30_000)
-      waiting.set(id, (message) => {
-        clearTimeout(timer)
-        resolve(message)
-      })
+    const to = await connected()
+    const message = await new Promise((resolve, reject) => {
+      const timer = setTimeout(() => reject(new Error("no answer")), 30_000)
+      waiting.set(id, { resolve, reject, timer })
+      to.write(JSON.stringify({ jsonrpc: "2.0", id, method, params }) + "\n")
+    }).catch((error) => {
+      throw new Error(`inspect ${method}: ${error.message}`)
+    }).finally(() => {
+      clearTimeout(waiting.get(id)?.timer)
+      waiting.delete(id)
     })
-    socket.write(JSON.stringify({ jsonrpc: "2.0", id, method, params }) + "\n")
-    const message = await reply
     if (message.error) {
       const error = new Error(`inspect ${method}: ${message.error.message}`)
       error.code = message.error.code
@@ -87,7 +97,7 @@ export async function connectInspector(path, { timeout = 60_000 } = {}) {
     key: (name) => inspector.call("input", { event: { type: "key", name } }),
     scheme: (scheme) => inspector.call("window.appearance", { scheme }),
     snap: (path) => inspector.call("snap", { path }),
-    close: () => socket.destroy(),
+    close: () => socket?.destroy(),
   }
   return inspector
 }
