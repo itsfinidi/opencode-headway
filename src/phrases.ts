@@ -1,0 +1,67 @@
+// What both apps write about the progress.
+import type { Action, Agent, Progress } from "./model/types"
+import { oneLine } from "./model/text"
+
+/** Text `key` in the app's language; with a number `args.count`, in its plural form. */
+export type T = (key: string, args?: Record<string, string | number>) => string
+
+export interface Phrases {
+  t: T
+  /** The task in hand, or what became of the plan. */
+  headline(progress: Progress): string
+  /** What goes on now; "" when there is nothing to add. */
+  detail(progress: Progress): string
+  action(action: Action): string
+  count(progress: Progress, short?: boolean): string
+  waits(count: number): string
+  agents(count: number): string
+  agentLine(agent: Agent): string
+  duration(ms: number): string
+}
+
+export function createPhrases(t: T): Phrases {
+  const action = ({ kind, detail }: Action) => (detail ? t(`action.${kind}`, { detail }) : t(`action.${kind}.none`))
+  const duration = (ms: number) => {
+    const seconds = Math.max(0, Math.floor(ms / 1000))
+    const two = (n: number) => String(n).padStart(2, "0")
+    const [h, m, s] = [Math.floor(seconds / 3600), Math.floor(seconds / 60) % 60, seconds % 60]
+    return h > 0 ? `${h}:${two(m)}:${two(s)}` : `${m}:${two(s)}`
+  }
+  return {
+    t,
+    action,
+    duration,
+    headline(progress) {
+      if (progress.state === "done") return t("state.done")
+      if (progress.state === "previous") return t("state.previous")
+      return oneLine(progress.tasks[progress.current ?? -1]?.text ?? "")
+    },
+    detail(progress) {
+      switch (progress.state) {
+        case "working":
+          return progress.action ? action(progress.action) : ""
+        case "waiting-agents":
+          return t("state.waiting", { count: progress.agents.filter((agent) => agent.status !== "done").length })
+        case "paused":
+          return t("state.paused")
+        case "failed":
+          return t("state.failed")
+        case "done":
+          return progress.ms === undefined ? "" : t("state.done.time", { time: duration(progress.ms) })
+        default:
+          return ""
+      }
+    },
+    count: ({ done, total }, short) => (short ? `${done}/${total}` : t("count", { done, total })),
+    waits: (count) => t("waits", { count }),
+    agents: (count) => t("agents", { count }),
+    agentLine(agent) {
+      const what =
+        agent.status === "waiting" ? t("agent.waits", { what: agent.waitsFor || t("wait.question") })
+        : agent.status === "done" ? t("agent.done")
+        : agent.action ? action(agent.action)
+        : t("agent.working")
+      return `${agent.name} · ${what}`
+    },
+  }
+}
