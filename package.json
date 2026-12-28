@@ -1,0 +1,33 @@
+{
+  "name": "opencode-headway",
+  "version": "0.1.0",
+  "repository": "github:itsfinidi/opencode-headway",
+  "description": "OpenCode Headway — watch your agent's plan move forward, step by step, in OpenCode Desktop and in the terminal.",
+  "keywords": ["opencode", "opencode-plugin", "desktop", "terminal", "tui", "plan", "progress", "todo", "subagents"],
+  "license": "MIT",
+  "private": true,
+  "type": "module",
+  "exports": {
+    "./server": "./server/index.js",
+    "./gui-experimental": "./gui/plugin.toml",
+    "./tui": "./tui/index.tsx"
+  },
+  "files": ["server", "gui", "tui", "LICENSE", "README.md", "README.es.md"],
+  "scripts": {
+    "build:plugin": "node scripts/build.mjs",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run"
+  },
+  "engines": { "node": ">=24" },
+  "devDependencies": {
+    "@opencode/plugin": "2.6.6",
+    "@opencode/theme": "2.6.6",
+    "@opentui/core": "0.9.18",
+    "@opentui/solid": "0.9.18",
+    "@types/node": "^24",
+    "esbuild": "^0.28",
+    "solid-js": "1.9.17",
+    "typescript": "^5.9",
+    "vitest": "^5"
+  }
+}
