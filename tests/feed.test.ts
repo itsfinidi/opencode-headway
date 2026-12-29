@@ -9,13 +9,13 @@ const B: Target = { sessionID: "b", directory: "/work" }
 /** A server whose answers come when the test says, and a clock the test moves. */
 function world() {
   const asked: { target: Target; answer: (value: Answer) => void; fail: () => void }[] = []
-  const timers: { seconds: number; fn: () => void; off: boolean }[] = []
+  const timers: { seconds: number; fn: () => void; off: boolean; fired?: boolean; cut?: boolean }[] = []
   const feed = createFeed({
     snapshot: (target) => new Promise((resolve, reject) => asked.push({ target, answer: resolve, fail: () => reject(new Error("x")) })),
     delay: (seconds, fn) => {
-      const timer = { seconds, fn, off: false }
+      const timer: (typeof timers)[number] = { seconds, fn, off: false }
       timers.push(timer)
-      return { cancel: () => void (timer.off = true) }
+      return { cancel: () => void (timer.fired ? (timer.cut = true) : (timer.off = true)) }
     },
   })
   const settle = () => new Promise((resolve) => setTimeout(resolve, 0))
@@ -24,7 +24,7 @@ function world() {
     ok: async (index: number, title = "x") => (asked[index]!.answer({ ok: true, progress: progress(title) }), await settle()),
     no: async (index: number, missing = false) => (asked[index]!.answer({ ok: false, missing }), await settle()),
     fail: async (index: number) => (asked[index]!.fail(), await settle()),
-    tick: async () => { const timer = timers.findLast((each) => !each.off)!; timer.off = true; timer.fn(); await settle() },
+    tick: async () => { const timer = timers.findLast((each) => !each.off)!; timer.off = timer.fired = true; timer.fn(); await settle() },
   }
 }
 
@@ -75,18 +75,31 @@ test("changes during a read give exactly one more", async () => {
 })
 
 test("a server without Headway is not asked again until something may have changed", async () => {
-  const { feed, asked, timers, no, ok } = world()
+  const { feed, asked, timers, no, ok, tick } = world()
   feed.open(A)
   await no(0, true)
   expect(feed.state()).toEqual({ status: "missing", sessionID: "a" })
-  expect(timers).toEqual([])
-  expect(asked).toHaveLength(1)
-  feed.reconnected()
-  await no(1, true)
+  // It may still be loading: a few more tries, and no more.
+  for (const index of [1, 2, 3]) {
+    await tick()
+    await no(index, true)
+  }
+  expect(timers.map(({ seconds }) => seconds)).toEqual([1, 2, 4])
+  expect(asked).toHaveLength(4)
   // Only Headway sends this: it has been loaded since.
   feed.changed("a")
-  await ok(2)
+  await ok(4)
   expect(feed.state()).toMatchObject({ status: "ready" })
+})
+
+test("a session opened while Headway was still loading is shown as soon as it answers", async () => {
+  const { feed, timers, no, ok, tick } = world()
+  feed.open(A)
+  await no(0, true)
+  await tick()
+  await ok(1, "one")
+  expect(feed.state()).toMatchObject({ status: "ready", progress: { title: "one" } })
+  expect(timers).toHaveLength(1)
 })
 
 test("a passing failure keeps the last progress, marked, and tries again more slowly each time", async () => {
@@ -177,4 +190,18 @@ test("a change heard while asking a server that did not have Headway yet is not 
   expect(asked).toHaveLength(2)
   await ok(1, "one")
   expect(feed.state()).toMatchObject({ status: "ready", progress: { title: "one" } })
+})
+
+test("a retry never cancels the timer it runs in: Desktop would drop what it has just asked", async () => {
+  const { feed, asked, timers, no, ok, tick } = world()
+  feed.open(A)
+  await no(0)
+  await tick()
+  expect(asked).toHaveLength(2)
+  // Nor does anything that comes while the answer is on its way.
+  feed.changed("a")
+  feed.reconnected()
+  await ok(2, "one")
+  feed.open(B)
+  expect(timers.map(({ cut }) => cut)).toEqual([undefined])
 })
