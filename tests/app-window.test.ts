@@ -89,7 +89,8 @@ test("a server without Headway: no strip, and the panel says it", async () => {
     await w.settle()
     expect(w.strip()).toBeNull()
     expect(texts(w.panel())[0]).toBe("Headway no está en el servidor de esta sesión")
-    expect(w.ticks).toEqual([])
+    // It may still be loading.
+    expect(w.ticks).toHaveLength(1)
   }
 })
 

@@ -14,6 +14,7 @@ function toLocal({ now, ...progress }, here) {
 
 // src/client/feed.ts
 var RETRY_SECONDS = [1, 2, 4, 8, 16, 30];
+var MISSING_RETRIES = 3;
 var IDLE = { status: "idle" };
 function createFeed({ snapshot, delay }) {
   let state = IDLE;
@@ -37,6 +38,12 @@ function createFeed({ snapshot, delay }) {
     retry?.cancel();
     retry = void 0;
   };
+  const retryLater = () => {
+    retry = delay(RETRY_SECONDS[Math.min(failures++, RETRY_SECONDS.length - 1)], () => {
+      retry = void 0;
+      void read();
+    });
+  };
   async function read() {
     if (!target) return;
     if (reading) {
@@ -54,11 +61,10 @@ function createFeed({ snapshot, delay }) {
       failures = 0;
       set({ status: "ready", sessionID: asked.sessionID, progress: answer.progress, stale: false });
     } else if (answer.missing) set({ status: "missing", sessionID: asked.sessionID });
-    if ((answer.ok || answer.missing) && again && mine === generation) void read();
-    else if (!answer.ok && !answer.missing) {
-      retry = delay(RETRY_SECONDS[Math.min(failures++, RETRY_SECONDS.length - 1)], () => void read());
-      if (state.status === "ready" && !state.stale) set({ ...state, stale: true });
-    }
+    else if (state.status === "ready" && !state.stale) set({ ...state, stale: true });
+    if (mine !== generation) return;
+    if ((answer.ok || answer.missing) && again) void read();
+    else if (!answer.ok && (!answer.missing || failures < MISSING_RETRIES)) retryLater();
   }
   return {
     open(next) {
