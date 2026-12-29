@@ -342,6 +342,7 @@ function toEntry(message) {
 
 // src/server/guide.ts
 var TOOL = "todowrite";
+var CLAUDE_CODE = "claudeCodeInstructions";
 var INSTRUCTION = `# Working plan
 The user follows your work through a live plan. When a request needs 3 or more steps, your first tool call must be todowrite with the whole plan and the first step in_progress. Call it again each time a step finishes, before you start the next one, and once more when everything is done. Do not batch several finished steps into one update. For simple questions or one-step changes, do not use it.`;
 var DESCRIPTION = `Create and update a todo list for the current session. The user sees it as your working plan.
@@ -395,16 +396,24 @@ async function startGuide(ctx) {
     own.set(sessionID, answer);
     return answer;
   };
-  await ctx.session.hook(
-    "context",
-    (event) => guard(
-      "server.instruction",
-      async () => {
-        if (event.tools[TOOL] && await isOwn(event.sessionID)) event.system.push({ type: "text", text: INSTRUCTION });
-      },
-      void 0
-    )
-  );
+  for (const kind of ["context", "generate", "compaction"])
+    await ctx.session.hook(
+      kind,
+      (event) => guard(
+        "server.instruction",
+        async () => {
+          if (event.tools?.[TOOL] && await isOwn(event.sessionID)) instruct(event);
+        },
+        void 0
+      )
+    );
+}
+function instruct({ system, options }) {
+  system.push({ type: "text", text: INSTRUCTION });
+  const copied = options?.[CLAUDE_CODE];
+  if (typeof copied === "string") options[CLAUDE_CODE] = copied === "" ? INSTRUCTION : `${copied}
+
+${INSTRUCTION}`;
 }
 
 // src/server/watch.ts

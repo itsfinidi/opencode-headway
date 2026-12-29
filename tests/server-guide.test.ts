@@ -6,6 +6,7 @@ import { INSTRUCTION, startGuide } from "../src/server/guide"
 async function start({ official = false, options = {}, sessions = {} as Record<string, string | undefined> } = {}) {
   const added: ToolSpec[] = []
   const hooks: ((event: ContextEvent) => unknown)[] = []
+  const kinds: string[] = []
   const asked: string[] = []
   const permissions: unknown[] = []
   const ctx = {
@@ -13,7 +14,10 @@ async function start({ official = false, options = {}, sessions = {} as Record<s
     tool: { transform: async (edit: (editor: unknown) => void) => edit({ get: (id: string) => (official && id === "todowrite" ? {} : undefined), add: (tool: ToolSpec) => added.push(tool) }) },
     permission: { assert: async (input: unknown) => void permissions.push(input) },
     session: {
-      hook: async (_name: string, fn: (event: ContextEvent) => unknown) => void hooks.push(fn),
+      hook: async (name: string, fn: (event: ContextEvent) => unknown) => {
+        kinds.push(name)
+        if (name === "context") hooks.push(fn)
+      },
       get: async ({ sessionID }: { sessionID: string }) => {
         asked.push(sessionID)
         if (!(sessionID in sessions)) throw new Error("not found")
@@ -23,11 +27,11 @@ async function start({ official = false, options = {}, sessions = {} as Record<s
   } as unknown as ServerContext
   await startGuide(ctx)
   const request = async (sessionID: string, tools: Record<string, unknown> = { todowrite: {} }) => {
-    const event: ContextEvent = { sessionID, system: [], tools }
+    const event: ContextEvent = { sessionID, system: [], options: {}, tools }
     for (const hook of hooks) await hook(event)
     return event.system.map((part) => part.text)
   }
-  return { added, hooks, asked, permissions, request }
+  return { added, hooks, kinds, asked, permissions, request }
 }
 
 test("without OpenCode's list, one with its name and shape is added", async () => {
@@ -54,6 +58,24 @@ test("the instruction goes to a session of its own that has the tool", async () 
   const { request } = await start({ sessions: { root: undefined } })
   expect(await request("root")).toEqual([INSTRUCTION])
   expect(await request("root", { read: {} })).toEqual([])
+})
+
+test("Claude Code, whose instructions were already copied from the system text, gets it too", async () => {
+  const { hooks } = await start({ sessions: { root: undefined, child: "root" } })
+  const copied = async (sessionID: string, options: Record<string, unknown>) => {
+    const event: ContextEvent = { sessionID, system: [], options, tools: { todowrite: {} } }
+    for (const hook of hooks) await hook(event)
+    return event.options
+  }
+  expect(await copied("root", { claudeCodeInstructions: "SKILLS", maxTokens: 1 })).toEqual({ claudeCodeInstructions: `SKILLS\n\n${INSTRUCTION}`, maxTokens: 1 })
+  expect(await copied("root", { claudeCodeInstructions: "" })).toEqual({ claudeCodeInstructions: INSTRUCTION })
+  expect(await copied("child", { claudeCodeInstructions: "SKILLS" })).toEqual({ claudeCodeInstructions: "SKILLS" })
+  // Any other provider has no such copy, and none is made up for it.
+  expect(await copied("root", { maxTokens: 1 })).toEqual({ maxTokens: 1 })
+})
+
+test("requests that reuse the conversation's cache carry the same text", async () => {
+  expect((await start()).kinds).toEqual(["context", "generate", "compaction"])
 })
 
 test("a subagent, or a session that can't be read, gets no instruction", async () => {

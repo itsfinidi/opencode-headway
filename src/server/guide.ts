@@ -1,9 +1,10 @@
 // Helps the agent keep a plan. OpenCode has the list but leaves it off, and models seldom use it unprompted.
 import { guard } from "../guard"
 import { parseTasks } from "../model/history"
-import type { ServerContext } from "./context"
+import type { ContextEvent, ServerContext } from "./context"
 
 const TOOL = "todowrite"
+const CLAUDE_CODE = "claudeCodeInstructions"
 
 export const INSTRUCTION = `# Working plan
 The user follows your work through a live plan. When a request needs 3 or more steps, your first tool call must be todowrite with the whole plan and the first step in_progress. Call it again each time a step finishes, before you start the next one, and once more when everything is done. Do not batch several finished steps into one update. For simple questions or one-step changes, do not use it.`
@@ -65,13 +66,22 @@ export async function startGuide(ctx: ServerContext): Promise<void> {
     own.set(sessionID, answer)
     return answer
   }
-  await ctx.session.hook("context", (event) =>
-    guard(
-      "server.instruction",
-      async () => {
-        if (event.tools[TOOL] && (await isOwn(event.sessionID))) event.system.push({ type: "text", text: INSTRUCTION })
-      },
-      undefined,
-    ),
-  )
+  // The last two reuse the conversation's cache, which only works with the same text.
+  for (const kind of ["context", "generate", "compaction"] as const)
+    await ctx.session.hook(kind, (event) =>
+      guard(
+        "server.instruction",
+        async () => {
+          if (event.tools?.[TOOL] && (await isOwn(event.sessionID))) instruct(event)
+        },
+        undefined,
+      ),
+    )
+}
+
+function instruct({ system, options }: ContextEvent): void {
+  system.push({ type: "text", text: INSTRUCTION })
+  // For Claude Code, OpenCode copies the system text here before any plugin's turn, and sends only the copy.
+  const copied = options?.[CLAUDE_CODE]
+  if (typeof copied === "string") options[CLAUDE_CODE] = copied === "" ? INSTRUCTION : `${copied}\n\n${INSTRUCTION}`
 }

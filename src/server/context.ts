@@ -18,6 +18,7 @@ export interface ToolSpec {
 export interface ContextEvent {
   sessionID: string
   system: { type: "text"; text: string }[]
+  options: Record<string, unknown>
   tools: Record<string, unknown>
 }
 
@@ -67,6 +68,6 @@ export interface ServerContext {
     context(input: { sessionID: string }): Promise<readonly Message[]>
     list(input: { parentID: string; limit: number; order: "asc" | "desc" }): Promise<{ data: readonly SessionInfo[] }>
     form: { list(input: { sessionID: string }): Promise<readonly { title?: string }[]> }
-    hook(name: "context", fn: (event: ContextEvent) => void | Promise<void>): Promise<unknown>
+    hook(name: "context" | "generate" | "compaction", fn: (event: ContextEvent) => void | Promise<void>): Promise<unknown>
   }
 }
