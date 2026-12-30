@@ -6,9 +6,6 @@ import { messages } from "../src/i18n"
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..")
 const { version } = JSON.parse(readFileSync(join(root, "package.json"), "utf8"))
-// Whether the package's version has a tag. False: the guides install what is on `main` and name no
-// version. Set it to true on the branch of the first release.
-const released = false
 // Guide → the interface its reader sees and its pictures. OpenCode has no European Portuguese
 // interface, so that guide quotes and shows the Brazilian one.
 const guides = { "": "en", es: "es", fr: "fr", de: "de", it: "it", pt: "br", br: "br", zh: "zh", ja: "ja", ko: "ko" }
@@ -47,18 +44,16 @@ test.each(Object.entries(guides))("guide %s quotes the interface as its reader s
 test.each(Object.keys(guides))("guide %s installs what there is", (code) => {
   const guide = text(code)
   const heading = guide.match(/^## .*$/m)[0]
-  if (released) {
-    expect(heading).toMatch(new RegExp(` · v${version.replaceAll(".", "\\.")}$`))
-    expect(guide).toContain(`opencode plugin add github:itsfinidi/opencode-headway#v${version}\n`)
-    expect(guide).toContain(`/archive/refs/tags/v${version}.zip`)
-    expect(guide).toContain(`git clone --branch v${version} https://github.com/itsfinidi/opencode-headway.git`)
-  } else {
-    expect(guide).toMatch(/^opencode plugin add github:itsfinidi\/opencode-headway$/m)
-    expect(guide).not.toMatch(/\bv\d+\.\d+\.\d+\b/)
-  }
+  expect(heading).toMatch(new RegExp(` · v${version.replaceAll(".", "\\.")}$`))
+  expect(guide).toContain(`opencode plugin add github:itsfinidi/opencode-headway#v${version}\n`)
+  expect(guide).toContain(`/archive/refs/tags/v${version}.zip`)
+  expect(guide).toContain(`git clone --branch v${version} https://github.com/itsfinidi/opencode-headway.git`)
+  expect(guide).toMatch(/^opencode plugin add opencode-headway$/m)
+  // No other version is left behind.
+  expect(new Set(guide.match(/\bv\d+\.\d+\.\d+\b/g))).toEqual(new Set([`v${version}`]))
 })
 
 test("the changelog opens with the version of the package", () => {
   const heading = readFileSync(join(root, "CHANGELOG.md"), "utf8").match(/^## .*$/m)[0]
-  expect(heading.startsWith(released ? `## [${version}](https://github.com/itsfinidi/opencode-headway/releases/tag/v${version}) — ` : `## ${version} — `)).toBe(true)
+  expect(heading.startsWith(`## [${version}](https://github.com/itsfinidi/opencode-headway/releases/tag/v${version}) — `)).toBe(true)
 })

@@ -8,6 +8,7 @@
 <p align="center"><strong>エージェントの計画が一歩ずつ進む様子を見られます。</strong></p>
 
 <p align="center">
+  <a href="https://github.com/itsfinidi/opencode-headway/releases/latest"><img alt="Release" src="https://img.shields.io/github/v/release/itsfinidi/opencode-headway?style=flat-square"></a>
   <a href="https://github.com/itsfinidi/opencode-headway/actions/workflows/ci.yml"><img alt="CI" src="https://img.shields.io/github/actions/workflow/status/itsfinidi/opencode-headway/ci.yml?style=flat-square"></a>
   <a href="LICENSE"><img alt="MIT" src="https://img.shields.io/badge/license-MIT-2f5bd3?style=flat-square"></a>
   <a href="https://opencode.ai"><img alt="OpenCode ≥ 2.6.6" src="https://img.shields.io/badge/OpenCode-%E2%89%A5_2.6.6-46576b?style=flat-square"></a>
@@ -21,7 +22,7 @@
 ---
 
 > [!IMPORTANT]
-> **Headway には OpenCode Desktop 2.6.6 以降が、ターミナルでは OpenCode 2.6.6 以降が必要です。** 番号付きのバージョンはまだありません。下のコマンドは、このリポジトリの最新の内容をインストールします。
+> **Headway には OpenCode Desktop 2.6.6 以降が、ターミナルでは OpenCode 2.6.6 以降が必要です。**
 
 OpenCode Desktop と、ターミナルの OpenCode のための非公式プラグインです。入力欄の上のバーが、エージェントが今どのタスクで何をしているか、あなたの対応を待っているものがあるか、あとどれだけ残っているかを示します。メッセージを送ることも、許可に答えることもありません。
 
@@ -69,21 +70,29 @@ OpenCode Desktop と、ターミナルの OpenCode のための非公式プラ�
 </tr>
 </table>
 
-## インストール
+## インストール · v0.1.0
+
+**すでに Headway を入れている場合：** npm で入れた場合は、代わりに `opencode plugin update opencode-headway` を実行します。GitHub から入れた場合やローカル版の場合は、先に削除してください。使用したコマンドの `add` を `remove` に置き換えて実行するか、`opencode.json(c)` からそのパスを削除します。
 
 ```sh
-opencode plugin add github:itsfinidi/opencode-headway
+opencode plugin add opencode-headway
 ```
 
 OpenCode Desktop に尋ねられたら有効にしてください。Headway に必要なのは、サーバーにある自分自身の部分を呼び出すことだけです。別のコンピューターのサーバーで作業する場合は、そこにもインストールしてください。
 
+このリリースに固定する場合は、代わりに次を実行します。
+
+```sh
+opencode plugin add github:itsfinidi/opencode-headway#v0.1.0
+```
+
 <details>
 <summary><strong>ローカルフォルダー、ZIP、手動</strong></summary>
 
-1. [ZIP](https://github.com/itsfinidi/opencode-headway/archive/refs/heads/main.zip) を移動しない場所に展開するか、リポジトリをクローンします。プラグインはビルド済みで、npm でのインストールは不要です。
+1. [ZIP](https://github.com/itsfinidi/opencode-headway/archive/refs/tags/v0.1.0.zip) を移動しない場所に展開するか、リポジトリをクローンします。プラグインはビルド済みで、npm でのインストールは不要です。
 
    ```sh
-   git clone https://github.com/itsfinidi/opencode-headway.git
+   git clone --branch v0.1.0 https://github.com/itsfinidi/opencode-headway.git
    ```
 
 2. そのフォルダーでインストーラーを実行します（Node.js 24 以降）。プレビューを確認して承認してください。
@@ -116,7 +125,7 @@ OpenCode Desktop に尋ねられたら有効にしてください。Headway に�
 グローバルな項目 1 つで、すべてのウィンドウとターミナルに Headway が加わります。最新版にするには：
 
 ```sh
-opencode plugin update github:itsfinidi/opencode-headway
+opencode plugin update opencode-headway
 ```
 
 アンインストールするには、`update` の代わりに `remove` と書きます。ローカルのコピーの場合は、`opencode.json(c)` からそのパスを削除します。更新後、プラグインを有効にするか OpenCode Desktop がもう一度尋ねることがあります。
@@ -191,7 +200,7 @@ OpenCode Desktop では、そのリストをオフにすると、現在のタス
 <details>
 <summary><strong>互換性、制限、確認した内容</strong></summary>
 
-Linux で OpenCode Desktop 2.6.7 とターミナルの OpenCode 2.6.7 を、画面なし、使い捨てのプロファイル、模擬モデルで確認しました。エージェント作業中のバーと計画、サブエージェントの許可、一時停止、エラー、コンパクション、60 タスクの計画、2,000 件のメッセージの会話、セッションの素早い切り替え、停止して復帰するサーバー、ライトとダークのテーマです。操作は模擬です。
+Linux で OpenCode Desktop 2.7.0 とターミナルの OpenCode 2.7.0 を、画面なし、使い捨てのプロファイル、模擬モデルで確認しました。エージェント作業中のバーと計画、サブエージェントの許可、一時停止、エラー、コンパクション、60 タスクの計画、2,000 件のメッセージの会話、セッションの素早い切り替え、停止して復帰するサーバー、ライトとダークのテーマです。操作は模擬です。
 
 未確認：長期の日常利用、有料モデル、Windows、macOS、別のコンピューターのサーバー、スクリーンリーダー。Windows と macOS では自動テストだけを実行しています。
 

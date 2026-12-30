@@ -8,6 +8,7 @@
 <p align="center"><strong>Sieh zu, wie der Plan deines Agenten vorankommt, Schritt für Schritt.</strong></p>
 
 <p align="center">
+  <a href="https://github.com/itsfinidi/opencode-headway/releases/latest"><img alt="Release" src="https://img.shields.io/github/v/release/itsfinidi/opencode-headway?style=flat-square"></a>
   <a href="https://github.com/itsfinidi/opencode-headway/actions/workflows/ci.yml"><img alt="CI" src="https://img.shields.io/github/actions/workflow/status/itsfinidi/opencode-headway/ci.yml?style=flat-square"></a>
   <a href="LICENSE"><img alt="MIT" src="https://img.shields.io/badge/license-MIT-2f5bd3?style=flat-square"></a>
   <a href="https://opencode.ai"><img alt="OpenCode ≥ 2.6.6" src="https://img.shields.io/badge/OpenCode-%E2%89%A5_2.6.6-46576b?style=flat-square"></a>
@@ -21,7 +22,7 @@
 ---
 
 > [!IMPORTANT]
-> **Headway braucht OpenCode Desktop 2.6.6 oder neuer und im Terminal OpenCode 2.6.6 oder neuer.** Es gibt noch keine nummerierte Version: Der Befehl unten installiert den neuesten Stand dieses Repositorys.
+> **Headway braucht OpenCode Desktop 2.6.6 oder neuer und im Terminal OpenCode 2.6.6 oder neuer.**
 
 Ein inoffizielles Plugin für OpenCode Desktop und auch für OpenCode im Terminal: Ein Streifen über dem Eingabefeld sagt, an welcher Aufgabe der Agent sitzt, was er gerade tut, ob etwas auf dich wartet und wie viel noch fehlt. Es sendet nie Nachrichten und beantwortet keine Berechtigungen.
 
@@ -69,21 +70,29 @@ Abgeschlossen und in welcher Zeit, bevor der Streifen verschwindet; pausiert ode
 </tr>
 </table>
 
-## Installation
+## Installation · v0.1.0
+
+**Headway schon installiert?** Bei npm genügt `opencode plugin update opencode-headway`. Bei einem GitHub-Eintrag entferne es zuerst mit dem verwendeten Befehl und `remove` statt `add`, bei einer lokalen Kopie ihren Pfad aus `opencode.json(c)`.
 
 ```sh
-opencode plugin add github:itsfinidi/opencode-headway
+opencode plugin add opencode-headway
 ```
 
 Aktiviere es, wenn OpenCode Desktop fragt: Headway muss seinen eigenen Teil auf dem Server aufrufen, sonst nichts. Wenn du mit einem Server auf einem anderen Computer arbeitest, installiere es auch dort.
 
+Oder, um genau diese Version festzulegen:
+
+```sh
+opencode plugin add github:itsfinidi/opencode-headway#v0.1.0
+```
+
 <details>
 <summary><strong>Lokaler Ordner, ZIP oder von Hand</strong></summary>
 
-1. Entpacke das [ZIP](https://github.com/itsfinidi/opencode-headway/archive/refs/heads/main.zip) in einen dauerhaften Ordner oder klone das Repository. Das Plugin ist fertig gebaut; eine npm-Installation ist nicht nötig.
+1. Entpacke das [ZIP](https://github.com/itsfinidi/opencode-headway/archive/refs/tags/v0.1.0.zip) in einen dauerhaften Ordner oder klone das Repository. Das Plugin ist fertig gebaut; eine npm-Installation ist nicht nötig.
 
    ```sh
-   git clone https://github.com/itsfinidi/opencode-headway.git
+   git clone --branch v0.1.0 https://github.com/itsfinidi/opencode-headway.git
    ```
 
 2. Starte in diesem Ordner das Installationsprogramm (Node.js 24 oder neuer). Prüfe die Vorschau und bestätige.
@@ -116,7 +125,7 @@ Aktiviere es, wenn OpenCode Desktop fragt: Headway muss seinen eigenen Teil auf 
 Ein einziger globaler Eintrag bringt Headway in jedes Fenster und jedes Terminal. So kommst du auf den neuesten Stand:
 
 ```sh
-opencode plugin update github:itsfinidi/opencode-headway
+opencode plugin update opencode-headway
 ```
 
 Zum Deinstallieren schreibe `remove` statt `update`; bei einer lokalen Kopie entferne ihren Pfad aus `opencode.json(c)`. Nach einer Aktualisierung fragt OpenCode Desktop eventuell noch einmal, ob das Plugin aktiviert werden soll.
@@ -191,7 +200,7 @@ In OpenCode Desktop verschwindet sein kleines Etikett mit der aktuellen Aufgabe,
 <details>
 <summary><strong>Kompatibilität, Grenzen und was geprüft wurde</strong></summary>
 
-Geprüft unter Linux mit OpenCode Desktop 2.6.7 und OpenCode 2.6.7 im Terminal, ohne Bildschirm, in einem Wegwerfprofil mit einem simulierten Modell: Streifen und Plan, während der Agent arbeitet, die Berechtigung eines Unteragenten, Pausen, Fehler, Komprimierung, ein Plan mit 60 Aufgaben, eine Unterhaltung mit 2.000 Nachrichten, schnelle Sitzungswechsel, ein Server, der anhält und wiederkommt, sowie das helle und das dunkle Design. Die Gesten waren simuliert.
+Geprüft unter Linux mit OpenCode Desktop 2.7.0 und OpenCode 2.7.0 im Terminal, ohne Bildschirm, in einem Wegwerfprofil mit einem simulierten Modell: Streifen und Plan, während der Agent arbeitet, die Berechtigung eines Unteragenten, Pausen, Fehler, Komprimierung, ein Plan mit 60 Aufgaben, eine Unterhaltung mit 2.000 Nachrichten, schnelle Sitzungswechsel, ein Server, der anhält und wiederkommt, sowie das helle und das dunkle Design. Die Gesten waren simuliert.
 
 Nicht geprüft: längerer Alltagsgebrauch, kostenpflichtige Modelle, Windows, macOS, ein Server auf einem anderen Computer und ein Screenreader. Unter Windows und macOS laufen nur die automatischen Tests.
 

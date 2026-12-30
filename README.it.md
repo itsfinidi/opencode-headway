@@ -8,6 +8,7 @@
 <p align="center"><strong>Guarda avanzare il piano del tuo agente, passo dopo passo.</strong></p>
 
 <p align="center">
+  <a href="https://github.com/itsfinidi/opencode-headway/releases/latest"><img alt="Release" src="https://img.shields.io/github/v/release/itsfinidi/opencode-headway?style=flat-square"></a>
   <a href="https://github.com/itsfinidi/opencode-headway/actions/workflows/ci.yml"><img alt="CI" src="https://img.shields.io/github/actions/workflow/status/itsfinidi/opencode-headway/ci.yml?style=flat-square"></a>
   <a href="LICENSE"><img alt="MIT" src="https://img.shields.io/badge/license-MIT-2f5bd3?style=flat-square"></a>
   <a href="https://opencode.ai"><img alt="OpenCode ≥ 2.6.6" src="https://img.shields.io/badge/OpenCode-%E2%89%A5_2.6.6-46576b?style=flat-square"></a>
@@ -21,7 +22,7 @@
 ---
 
 > [!IMPORTANT]
-> **Headway richiede OpenCode Desktop 2.6.6 o successivo, e OpenCode 2.6.6 o successivo nel terminale.** Non ha ancora una versione numerata: il comando qui sotto installa l’ultima versione di questo repository.
+> **Headway richiede OpenCode Desktop 2.6.6 o successivo, e OpenCode 2.6.6 o successivo nel terminale.**
 
 Un plugin non ufficiale per OpenCode Desktop, e anche per OpenCode nel terminale: una striscia sopra la casella in cui scrivi dice a quale attività lavora l’agente, che cosa sta facendo, se qualcosa ti aspetta e quanto manca. Non invia mai messaggi e non risponde alle autorizzazioni.
 
@@ -69,21 +70,29 @@ Completato e in quanto tempo, prima che la striscia se ne vada; in pausa o ferma
 </tr>
 </table>
 
-## Installazione
+## Installazione · v0.1.0
+
+**Hai già Headway?** Se viene da npm, basta eseguire `opencode plugin update opencode-headway`. Se viene da GitHub o da una copia locale, prima rimuovilo: il comando che hai usato con `remove` al posto di `add`, oppure il suo percorso in `opencode.json(c)`.
 
 ```sh
-opencode plugin add github:itsfinidi/opencode-headway
+opencode plugin add opencode-headway
 ```
 
 Attivalo quando OpenCode Desktop lo chiede: Headway deve chiamare la propria parte sul server, e nient’altro. Se lavori con un server su un altro computer, installalo anche lì.
 
+Oppure, per fissare questa versione:
+
+```sh
+opencode plugin add github:itsfinidi/opencode-headway#v0.1.0
+```
+
 <details>
 <summary><strong>Cartella locale, ZIP o a mano</strong></summary>
 
-1. Estrai lo [ZIP](https://github.com/itsfinidi/opencode-headway/archive/refs/heads/main.zip) in una cartella permanente o clona il repository. Il plugin è già compilato; non serve installare nulla con npm.
+1. Estrai lo [ZIP](https://github.com/itsfinidi/opencode-headway/archive/refs/tags/v0.1.0.zip) in una cartella permanente o clona il repository. Il plugin è già compilato; non serve installare nulla con npm.
 
    ```sh
-   git clone https://github.com/itsfinidi/opencode-headway.git
+   git clone --branch v0.1.0 https://github.com/itsfinidi/opencode-headway.git
    ```
 
 2. In quella cartella, esegui il programma di installazione (Node.js 24 o successivo). Controlla l’anteprima e conferma.
@@ -116,7 +125,7 @@ Attivalo quando OpenCode Desktop lo chiede: Headway deve chiamare la propria par
 Una sola voce globale aggiunge Headway a ogni finestra e a ogni terminale. Per passare all’ultima versione:
 
 ```sh
-opencode plugin update github:itsfinidi/opencode-headway
+opencode plugin update opencode-headway
 ```
 
 Per disinstallare, scrivi `remove` al posto di `update`; per una copia locale, togli il suo percorso da `opencode.json(c)`. Dopo un aggiornamento, OpenCode Desktop può chiedere di nuovo se attivare il plugin.
@@ -191,7 +200,7 @@ In OpenCode Desktop, la sua piccola etichetta con l’attività in corso scompar
 <details>
 <summary><strong>Compatibilità, limiti e verifiche</strong></summary>
 
-Verificato su Linux con OpenCode Desktop 2.6.7 e OpenCode 2.6.7 nel terminale, senza schermo, in un profilo usa e getta e con un modello simulato: la striscia e il piano mentre l’agente lavora, l’autorizzazione di un subagente, pause, errori, compattazione, un piano di 60 attività, una conversazione di 2.000 messaggi, cambi rapidi di sessione, un server che si ferma e torna, e i temi chiaro e scuro. I gesti erano simulati.
+Verificato su Linux con OpenCode Desktop 2.7.0 e OpenCode 2.7.0 nel terminale, senza schermo, in un profilo usa e getta e con un modello simulato: la striscia e il piano mentre l’agente lavora, l’autorizzazione di un subagente, pause, errori, compattazione, un piano di 60 attività, una conversazione di 2.000 messaggi, cambi rapidi di sessione, un server che si ferma e torna, e i temi chiaro e scuro. I gesti erano simulati.
 
 Non verificato: l’uso quotidiano prolungato, i modelli a pagamento, Windows, macOS, un server su un altro computer e un lettore di schermo. Su Windows e macOS girano solo i test automatici.
 

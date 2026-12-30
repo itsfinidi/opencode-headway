@@ -1,8 +1,6 @@
 # Changelog
 
-## 0.1.0 — Your agent's plan, live
-
-Not released yet: there is no tag, and installing from the repository gives you this.
+## [0.1.0](https://github.com/itsfinidi/opencode-headway/releases/tag/v0.1.0) — Your agent's plan, live
 
 - A strip over the box where you type, in OpenCode Desktop and in the terminal:
   the task in hand, what the agent is doing, what waits for you and one segment

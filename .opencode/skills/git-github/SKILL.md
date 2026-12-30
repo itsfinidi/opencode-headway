@@ -5,7 +5,7 @@ description: Use when working on OpenCode Headway branches, commits, GitHub issu
 
 # Git and GitHub · OpenCode Headway
 
-Users install from this repository (`opencode plugin add github:itsfinidi/opencode-headway`) or with the local installer (`node scripts/install.mjs` from the source ZIP or a clone). There is no tag and nothing on npm yet. The checkout stays private (`private: true`). **What is on `main` is what users get**: the source, the generated `server/index.js`, `gui/init.js`, `gui/locales/*.json` and `tui/index.tsx`, and the ten guides must always describe the same build.
+Users install through npm (`opencode plugin add opencode-headway`), a GitHub tag or the local installer (`node scripts/install.mjs` from the release's source ZIP or a clone). The checkout stays private (`private: true`); npm receives a separately packed, allowlisted archive. The source, the generated `server/index.js`, `gui/init.js`, `gui/locales/*.json` and `tui/index.tsx`, the ten guides, the tag and the npm archive must always describe the same build.
 
 | Work | Branch from `main` | Example commit |
 | --- | --- | --- |
@@ -22,15 +22,16 @@ Users install from this repository (`opencode plugin add github:itsfinidi/openco
 3. Check `git diff --cached --check` and read the staged patch. Exclude real project paths, session text, tokens, logs and unrelated files. Review screenshots too: sample sessions only. After committing, rebuild and require `git diff --exit-code -- server/ gui/ tui/` and an empty `git status --porcelain -- server/ gui/ tui/` to pass.
 4. With push authorization, open a PR against `main` using `.github/pull_request_template.md`. Link the issue if there is one. Report the OpenCode version, OS, language, checks and limitations. Use the scoped title for a squash merge. Wait for review and passing CI.
 
-## The first release
-
-Until then the guides lead with the repository, without a version, and `released` is `false` in `tests/guides.test.mjs`. On the branch `release/<version>`:
-
-- Set the version in `package.json`, both root version fields of `package-lock.json`, `gui/plugin.toml` and `CHANGELOG.md` (`## [<version>](…/releases/tag/v<version>) — title`).
-- In all ten guides: the `Install · v<version>` heading, the pin `github:itsfinidi/opencode-headway#v<version>`, the ZIP of that tag, `git clone --branch v<version>`, the note at the top without "no numbered release yet", and the Release badge of Waypoints' guides. Set `released` to `true`: the tests then require every one of these.
-- Keep `private: true`. Prepare the notes from this version's changelog section.
-
 ## Any release
+
+On the branch `release/<version>`:
+
+- Set the version in `package.json`, both root version fields of `package-lock.json`, `gui/plugin.toml` and `CHANGELOG.md` (a new `## [<version>](…/releases/tag/v<version>) — title` on top).
+- In all ten guides: the `Install · v<version>` heading, the pin `github:itsfinidi/opencode-headway#v<version>`, the ZIP of that tag and `git clone --branch v<version>`. `npm test` requires every one of these and no other version. Update what was checked, and with which OpenCode.
+- Keep `private: true`. Prepare the notes from this version's changelog section.
+- The guides name the npm command and the tag as soon as this branch merges: tag, release and publish right after, because until then those commands fail.
+
+Then:
 
 - After merge, check out the exact `origin/main` commit that passed all three CI jobs. In a clean checkout run the install and test commands above, require a clean working tree and run `node dev/check.mjs`. Record what was actually tested and what was not.
 - Verify the target SHA, remote and version with the maintainer. Pending CI or missing authorization means **stop before tagging**. Check for an existing local or remote tag; investigate any collision without moving it.
@@ -42,8 +43,8 @@ git push origin refs/tags/v0.1.1
 git ls-remote origin 'refs/tags/v0.1.1^{}'
 ```
 
-Compare the returned commit with `git rev-parse HEAD`. Only if identical, run `gh release create v0.1.1 --repo itsfinidi/opencode-headway --verify-tag --title "OpenCode Headway 0.1.1" --notes-file ../release-notes.md`. Check that the source ZIP includes `package.json`, `server/`, `gui/`, `tui/` and `scripts/install.mjs`. In a disposable profile, install `github:itsfinidi/opencode-headway#v0.1.1` and check that the strip appears in both apps. Verify badges and links; report the URL and SHA.
+Compare the returned commit with `git rev-parse HEAD`. Only if identical, run `gh release create v0.1.1 --repo itsfinidi/opencode-headway --verify-tag --title "OpenCode Headway 0.1.1" --notes-file ../release-notes.md`. Check that the source ZIP includes `package.json`, `server/`, `gui/`, `tui/` and `scripts/install.mjs`. Run `node dev/check-install.mjs github:itsfinidi/opencode-headway#v0.1.1`: it installs the tag in a disposable profile and checks the strip in both apps. Verify badges and links; report the URL and SHA.
 
-With separate npm authorization, build the archive with `npm run pack:plugin`, inspect its file list, record its SHA-256 and publish only that archive, from a neutral folder such as `/tmp/opencode-headway-release/`, because npm records the path of the published file in the public metadata: `npm publish ./opencode-headway-0.1.1.tgz --access public --ignore-scripts`. The maintainer completes any login or 2FA themselves; never ask for codes in chat. Afterwards verify `latest`, compare the registry tarball byte for byte with the local one, and install it in a disposable profile.
+With separate npm authorization, build the archive with `npm run pack:plugin`, try it with `node dev/check-install.mjs`, inspect its file list, record its SHA-256 and publish only that archive, from a neutral folder such as `/tmp/opencode-headway-release/`, because npm records the path of the published file in the public metadata: `npm publish ./opencode-headway-0.1.1.tgz --access public --ignore-scripts`. The maintainer completes any login or 2FA themselves; never ask for codes in chat. Afterwards verify `latest`, compare the registry tarball byte for byte with the local one, and run `node dev/check-install.mjs opencode-headway`. A new version may answer 404 for a few minutes.
 
 **Common mistakes:** An annotated tag object is not the commit it points to. Local tests do not establish remote CI success. Never `npm publish` the checkout or a tarball you did not inspect. `gh` may label the account with an old user name: check `gh api user --jq .login` before creating or pushing anything.

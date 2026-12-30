@@ -8,6 +8,7 @@
 <p align="center"><strong>Watch your agent's plan move forward, step by step.</strong></p>
 
 <p align="center">
+  <a href="https://github.com/itsfinidi/opencode-headway/releases/latest"><img alt="Release" src="https://img.shields.io/github/v/release/itsfinidi/opencode-headway?style=flat-square"></a>
   <a href="https://github.com/itsfinidi/opencode-headway/actions/workflows/ci.yml"><img alt="CI" src="https://img.shields.io/github/actions/workflow/status/itsfinidi/opencode-headway/ci.yml?style=flat-square"></a>
   <a href="LICENSE"><img alt="MIT" src="https://img.shields.io/badge/license-MIT-2f5bd3?style=flat-square"></a>
   <a href="https://opencode.ai"><img alt="OpenCode ≥ 2.6.6" src="https://img.shields.io/badge/OpenCode-%E2%89%A5_2.6.6-46576b?style=flat-square"></a>
@@ -21,7 +22,7 @@
 ---
 
 > [!IMPORTANT]
-> **Headway needs OpenCode Desktop 2.6.6 or later, and OpenCode 2.6.6 or later in the terminal.** It has no numbered release yet: the command below installs the latest version in this repository.
+> **Headway needs OpenCode Desktop 2.6.6 or later, and OpenCode 2.6.6 or later in the terminal.**
 
 An unofficial plugin for OpenCode Desktop, and for OpenCode in the terminal too: a strip over the box where you type says which task the agent is on, what it is doing right now, whether something waits for you and how much is left. It never sends a message or answers a permission.
 
@@ -69,21 +70,29 @@ Finished and in how long, before the strip leaves; paused, or stopped by an erro
 </tr>
 </table>
 
-## Install
+## Install · v0.1.0
+
+**Already have Headway?** For npm, run `opencode plugin update opencode-headway` instead. For a GitHub entry or a local copy, first remove it: your command with `remove` instead of `add`, or its path in `opencode.json(c)`.
 
 ```sh
-opencode plugin add github:itsfinidi/opencode-headway
+opencode plugin add opencode-headway
 ```
 
 Enable it when OpenCode Desktop asks: Headway needs to call its own part in the server, and nothing else. If you work with a server on another computer, install it there too.
 
+To pin this release instead:
+
+```sh
+opencode plugin add github:itsfinidi/opencode-headway#v0.1.0
+```
+
 <details>
 <summary><strong>Local folder, ZIP or by hand</strong></summary>
 
-1. Extract the [ZIP](https://github.com/itsfinidi/opencode-headway/archive/refs/heads/main.zip) to a permanent folder or clone the repository. The built plugin is included; no npm install is needed.
+1. Extract the [ZIP](https://github.com/itsfinidi/opencode-headway/archive/refs/tags/v0.1.0.zip) to a permanent folder or clone the repository. The built plugin is included; no npm install is needed.
 
    ```sh
-   git clone https://github.com/itsfinidi/opencode-headway.git
+   git clone --branch v0.1.0 https://github.com/itsfinidi/opencode-headway.git
    ```
 
 2. In that folder, run the installer (Node.js 24 or newer). Review the preview and confirm.
@@ -116,7 +125,7 @@ Enable it when OpenCode Desktop asks: Headway needs to call its own part in the 
 One global entry adds Headway to every window and every terminal. To move it to the latest version:
 
 ```sh
-opencode plugin update github:itsfinidi/opencode-headway
+opencode plugin update opencode-headway
 ```
 
 To uninstall, write `remove` instead of `update`; for a local copy, remove its path from `opencode.json(c)`. After an update, OpenCode Desktop may ask again whether to enable the plugin.
@@ -191,7 +200,7 @@ In OpenCode Desktop, its small label with the task in hand goes away when you tu
 <details>
 <summary><strong>Compatibility, limits and what was checked</strong></summary>
 
-Checked on Linux with OpenCode Desktop 2.6.7 and OpenCode 2.6.7 in the terminal, run headless in a disposable profile with a made-up model: the strip and the plan while the agent works, a subagent's permission, pauses, errors, compaction, a plan of 60 tasks, a conversation of 2,000 messages, switching sessions quickly, a server that stops and comes back, and the light and dark themes. The gestures were simulated.
+Checked on Linux with OpenCode Desktop 2.7.0 and OpenCode 2.7.0 in the terminal, run headless in a disposable profile with a made-up model: the strip and the plan while the agent works, a subagent's permission, pauses, errors, compaction, a plan of 60 tasks, a conversation of 2,000 messages, switching sessions quickly, a server that stops and comes back, and the light and dark themes. The gestures were simulated.
 
 Not checked: long everyday use, paid models, Windows, macOS, a server on another computer and a screen reader. On Windows and macOS only the automated tests run.
 

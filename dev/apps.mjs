@@ -35,7 +35,7 @@ export async function until(what, read, test, seconds = 15) {
 export const has = (...parts) => (texts) => parts.every((part) => (part instanceof RegExp ? texts.some((text) => part.test(text)) : texts.includes(part)))
 
 /** A plugin of Desktop that gives the check a button to open each session and to change the colours. */
-function helper(dir, ids) {
+export function helper(dir, ids) {
   mkdirSync(dir, { recursive: true })
   writeFileSync(join(dir, "plugin.toml"), 'id = "headway-check"\nname = "Check"\nversion = "0.0.1"\ncontract = "1.22"\ndescription = "Opens sessions"\ncapabilities = []\n')
   writeFileSync(join(dir, "init.js"), `const plugin = require("@opencode/plugin"), ui = require("@opencode/ui")
@@ -46,7 +46,7 @@ module.exports = plugin.defineWindow((ctx) => {
 `)
 }
 
-function desktop(ins, profile, compositor, shots) {
+export function desktop(ins, profile, compositor, shots) {
   const texts = async (inside) => (await ins.elements()).filter((each) => each.path.includes("opencode-headway") && each.path.includes("composer.before") === inside && typeof each.text === "string").map((each) => each.text)
   /** The mouse and keyboard of the compositor. The window starts 32 points down. */
   const input = (...args) => tool(profile, compositor, "input.py", ...args)
@@ -141,7 +141,7 @@ export function terminal(profile, { lang, shots, env = {} }) {
   }
 }
 
-function server(profile) {
+export function server(profile) {
   const { password } = JSON.parse(readFileSync(join(profile.env.XDG_CONFIG_HOME, "opencode/service.json"), "utf8"))
   const authorization = `Basic ${Buffer.from(`opencode:${password}`).toString("base64")}`
   const call = async (method, path, body) => {
