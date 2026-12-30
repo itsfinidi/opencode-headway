@@ -238,6 +238,7 @@ function oneLine(text, max = Infinity) {
 }
 
 // src/phrases.ts
+var alerts = ({ facts }) => facts?.checks.some((check) => check.result === "failed") ?? false;
 function createPhrases(t) {
   const action = ({ kind, detail: detail2 }) => detail2 ? t(`action.${kind}`, { detail: detail2 }) : t(`action.${kind}.none`);
   const waitsFor = (what) => t("waits.for", { what: what || t("wait.question") });
@@ -278,6 +279,16 @@ function createPhrases(t) {
     summary(progress) {
       if (progress.state === "done") return [t("tasks", { count: progress.done }), detail(progress)].filter(Boolean).join(" ");
       return progress.state === "previous" ? task2(progress) : detail(progress);
+    },
+    facts({ facts }) {
+      if (!facts) return "";
+      const checks = facts.checks.map(({ name, result }) => t(`facts.${result}`, { name })).join(" · ");
+      return [
+        facts.files > 0 ? t("facts.files", { count: facts.files }) : "",
+        facts.stale ? t("facts.stale", { checks }) : checks,
+        facts.untried ? t("facts.untried") : "",
+        facts.agents ? t("facts.agents") : ""
+      ].filter(Boolean).join(" · ");
     },
     count: ({ done, total }, short) => short ? `${done}/${total}` : t("count", { done, total }),
     waits: (count2) => t("waits", { count: count2 }),
@@ -446,13 +457,17 @@ function list(ui2, x, title, tasks) {
       ui2.text(title, { size: 12, weight: "semibold", color: "text-weak" }),
       ui2.text(String(tasks.length), { size: 12, color: "text-weaker", tabular: true })
     ]),
-    ui2.col({ w: "full", gap: 9 }, tasks.map(
-      (task2, index) => ui2.row({ key: `task-${index}`, w: "full", gap: 10, align: "start" }, [
+    ui2.col({ w: "full", gap: 9 }, tasks.map((task2, index) => {
+      const facts = x.facts(task2);
+      return ui2.row({ key: `task-${index}`, w: "full", gap: 10, align: "start" }, [
         ui2.box({ pt: 2 }, [mark(ui2, x, task2.status, 14, false)]),
-        words(ui2, task2, 13),
+        facts === "" ? words(ui2, task2, 13) : ui2.col({ grow: 1, shrink: true, minW: 0, gap: 2 }, [
+          words(ui2, task2, 13),
+          ui2.text(facts, { size: 12, color: alerts(task2) ? "status-warning" : "text-weaker", wrap: true })
+        ]),
         ...task2.ms === void 0 ? [] : [ui2.text(x.duration(task2.ms), { size: 12, color: "text-weaker", tabular: true, noWrap: true })]
-      ])
-    ))
+      ]);
+    }))
   ]);
 }
 

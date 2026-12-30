@@ -1,3 +1,4 @@
+import { withFacts } from "./deeds"
 import { buildPlan, stoppedBetween } from "./history"
 import type { Agent, AgentFacts, Facts, Plan, Progress, ProgressState, Wait } from "./types"
 
@@ -14,7 +15,7 @@ export function buildProgress(facts: Facts): Progress {
   const total = tasks.filter((task) => task.status !== "cancelled").length + (rest?.total ?? 0)
   const done = tasks.filter((task) => task.status === "completed").length + (rest?.done ?? 0)
   const { state, strip } = stateOf(facts, plan, done === total)
-  const progress: Progress = { state, strip: strip && total > 0, title, tasks, done, total, agents, waits }
+  const progress: Progress = { state, strip: strip && total > 0, title, tasks: withFacts(tasks, facts.deeds, facts.partial), done, total, agents, waits }
   if (rest) progress.more = rest.hidden
   if (state === "done") {
     if (!stoppedBetween(stops, plan.startedAt, plan.updatedAt)) progress.ms = plan.updatedAt - plan.startedAt

@@ -3,7 +3,7 @@ import type { FeedState } from "../client/feed"
 import type { Burst, Look } from "../client/moments"
 import { oneLine } from "../model/text"
 import type { Agent, Progress, Task } from "../model/types"
-import type { Phrases } from "../phrases"
+import { alerts, type Phrases } from "../phrases"
 
 export type Tone = "strong" | "text" | "muted" | "accent" | "success" | "warning"
 export type Span = { text: string; tone: Tone; bold?: boolean; strike?: boolean }
@@ -149,7 +149,7 @@ export function detailLines(state: FeedState, x: Phrases, room: number, now: num
     ...headline,
     ...inside.map((line) => [span("  ", "muted"), ...line]),
     ...section(x.t("section.next"), next, (task) => item(span("○ ", "muted"), wrap(task.text, room - 2), "text")),
-    ...section(x.t("section.done"), done, (task) => [finished(x, task, room)]),
+    ...section(x.t("section.done"), done, (task) => [finished(x, task, room), ...happened(x, task, room)]),
     ...(progress.more ? [[], [span(x.t("more", { count: progress.more }), "muted")]] : []),
     ...problems,
   ].map((line) => clip(line, room))
@@ -165,6 +165,12 @@ const section = (title: string, tasks: readonly Task[], draw: (task: Task) => Sp
 function finished(x: Phrases, { text, status, ms }: Task, room: number): Span[] {
   const cancelled = status === "cancelled"
   return spread([cancelled ? span("- ", "muted") : span("✓ ", "success"), span(oneLine(text), "muted", cancelled ? { strike: true } : {})], ms === undefined ? [] : [span(x.duration(ms), "muted")], room)
+}
+
+/** Under a finished task, what was seen to happen during it. */
+function happened(x: Phrases, task: Task, room: number): Span[][] {
+  const facts = x.facts(task)
+  return facts === "" ? [] : wrap(facts, room - 2).map((line) => [span("  ", "muted"), span(line, alerts(task) ? "warning" : "muted")])
 }
 
 /** What it was asked for and for how long it has been at it; then who it is and what it does or needs. */

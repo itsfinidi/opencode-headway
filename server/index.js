@@ -57,6 +57,52 @@ function describe(error) {
   }
 }
 
+// src/model/deeds.ts
+var MAX_CHECKS = 3;
+function withFacts(tasks, deeds, partial = false) {
+  const ordered = deeds.toSorted((a, b) => a.at - b.at);
+  return tasks.map((task) => {
+    const { status, start, end } = task;
+    if (status !== "completed" || start === void 0 || end === void 0) return task;
+    if (tasks.some((other) => other !== task && other.start !== void 0 && other.start < end && (other.end ?? Infinity) > start)) return task;
+    const facts = factsOf(ordered.filter(({ at }) => at > start && at <= end), ordered, partial);
+    return facts ? { ...task, facts } : task;
+  });
+}
+function factsOf(own, all, partial) {
+  const told = own.filter((deed) => deed.kind === "change" || deed.checks.length > 0);
+  if (told.length === 0) return void 0;
+  const checks2 = /* @__PURE__ */ new Map();
+  for (const deed of told)
+    if (deed.kind === "run")
+      for (const check of deed.checks) {
+        checks2.delete(check.name);
+        checks2.set(check.name, check);
+      }
+  const changes = told.filter((deed) => deed.kind === "change");
+  const facts = { files: count(changes.flatMap((deed) => deed.files)), checks: choose([...checks2.values()]) };
+  if (told.some((deed) => deed.agent)) facts.agents = true;
+  const last2 = changes.at(-1)?.at;
+  if (last2 === void 0 || partial) return facts;
+  const after2 = all.filter((deed) => deed.kind === "run" && deed.at > last2);
+  if (checks2.size === 0) {
+    if (after2.length === 0) facts.untried = true;
+  } else if (!after2.some((deed) => deed.kind === "run" && deed.checks.length > 0)) facts.stale = true;
+  return facts;
+}
+function choose(checks2) {
+  if (checks2.length <= MAX_CHECKS) return [...checks2];
+  const failed = checks2.filter((check) => check.result === "failed").slice(-MAX_CHECKS);
+  const others = checks2.filter((check) => check.result !== "failed").slice(failed.length - MAX_CHECKS);
+  return checks2.filter((check) => failed.includes(check) || failed.length < MAX_CHECKS && others.includes(check));
+}
+function count(files) {
+  const paths = new Set(files.map((file) => file.replaceAll("\\", "/").replace(/^\.\//, "")));
+  const whole = [...paths].filter((path) => /^(?:\/|[a-z]:\/)/i.test(path));
+  const short = [...paths].filter((path) => !whole.includes(path));
+  return short.length + whole.filter((path) => !short.some((each) => path.endsWith(`/${each}`))).length;
+}
+
 // src/model/text.ts
 var UNSEEN = new RegExp("(?![\\u200c\\u200d])\\p{Cf}", "gu");
 function oneLine(text2, max = Infinity) {
@@ -140,7 +186,7 @@ function buildProgress(facts) {
   const total = tasks.filter((task) => task.status !== "cancelled").length + (rest?.total ?? 0);
   const done = tasks.filter((task) => task.status === "completed").length + (rest?.done ?? 0);
   const { state, strip } = stateOf(facts, plan, done === total);
-  const progress = { state, strip: strip && total > 0, title, tasks, done, total, agents, waits };
+  const progress = { state, strip: strip && total > 0, title, tasks: withFacts(tasks, facts.deeds, facts.partial), done, total, agents, waits };
   if (rest) progress.more = rest.hidden;
   if (state === "done") {
     if (!stoppedBetween(stops, plan.startedAt, plan.updatedAt)) progress.ms = plan.updatedAt - plan.startedAt;
@@ -198,7 +244,7 @@ var SETUP = /* @__PURE__ */ new Set(["cd", "pushd", "export", "unset", "set", "s
 var WRAPPERS = /* @__PURE__ */ new Set(["env", "time", "timeout", "command", "exec", "nohup"]);
 var KEYWORDS = /* @__PURE__ */ new Set(["if", "then", "else", "elif", "fi", "for", "while", "until", "do", "done", "case", "esac", "select", "function"]);
 var PROGRAM = /^[A-Za-z_][\w.+-]{0,29}$/;
-var VERB = /^(?=.{2,30}$)[a-z]+(?:[:_-][a-z][a-z0-9]{0,11})*$/;
+var VERB = /^(?=.{2,30}$)(?:e2e|[a-z]+)(?:[:_-][a-z][a-z0-9]{0,11})*$/;
 var SCRIPT = /^[\w.-]{1,40}\.(?:[cm]?[jt]sx?|py|rb|php|pl|sh)$/;
 var ASSIGNMENT = /^[A-Za-z_]\w*\+?=/;
 function split(command) {
@@ -292,21 +338,46 @@ function partName({ words }) {
   if (first === ".") return "";
   if (!PROGRAM.test(program) || KEYWORDS.has(program)) return "";
   if (program === "git" && rest[0] === "-C") rest.splice(0, 2);
-  const said = [program];
+  const said2 = [program];
   const [verb = "", object = ""] = rest;
-  if (INTERPRETERS.has(program) && SCRIPT.test(last(verb))) said.push(last(verb));
-  else if (/^python3?$/.test(program) && verb === "-m" && VERB.test(object)) said.push(object);
+  if (INTERPRETERS.has(program) && SCRIPT.test(last(verb))) said2.push(last(verb));
+  else if (/^python3?$/.test(program) && verb === "-m" && VERB.test(object)) said2.push(object);
   else if (VERBS.has(program) && VERB.test(verb)) {
-    said.push(verb);
-    if (RUNNERS.has(verb) && VERB.test(object)) said.push(object);
-    else if (RUNNERS.has(verb) && SCRIPT.test(last(object))) said.push(last(object));
+    said2.push(verb);
+    if (RUNNERS.has(verb) && VERB.test(object)) said2.push(object);
+    else if (RUNNERS.has(verb) && SCRIPT.test(last(object))) said2.push(last(object));
   }
-  return said.join(" ");
+  return said2.join(" ");
 }
 function commandName(command) {
   const parts = split(command);
   const main = parts.find((part) => !isSetup(part)) ?? parts.find(({ words }) => bare(words).length > 0);
   return main ? partName(main) : "";
+}
+var CHECK = /(?:^|[ :_.-])(?:tests?|checks?|lint|typecheck|build|verify|vet|clippy|tsc|vitest|jest|mocha|ava|pytest|unittest|eslint|biome|oxlint|stylelint|ruff|mypy|pyright|flake8|pylint|playwright|cypress|phpunit|phpstan|pest|rspec|rubocop|shellcheck|ctest|e2e|spec)(?:$|[ :_.-])/;
+var NO_CHECK = /^(?:test|git)(?: |$)/;
+var checkName = (part) => {
+  const name = partName(part);
+  return CHECK.test(name) && !NO_CHECK.test(name) ? name : void 0;
+};
+var checksIn = (command) => split(command).flatMap((part) => checkName(part) ?? []);
+function checksOf(command, exit) {
+  const parts = split(command);
+  const start = Math.max(0, parts.findLastIndex(({ joint }) => joint === ";" || joint === "&"));
+  const final = parts.slice(start);
+  const spoken = exit !== void 0 && final.every(({ joint }, i) => i === 0 || joint === "&&");
+  const main = final.filter((part) => !isSetup(part));
+  const failed = spoken && exit !== 0 && main.every((part) => checkName(part) !== void 0);
+  return parts.flatMap((part, i) => {
+    const name = checkName(part);
+    if (name === void 0) return [];
+    if (spoken && i >= start) {
+      if (exit === 0) return [{ name, result: "ok" }];
+      if (failed) return part === main[0] ? [{ name: main.map(checkName).join(" && "), result: "failed" }] : [];
+    }
+    const reached = part.joint === "&&" ? exit === 0 && i >= start && parts.slice(start, i).every(isSetup) : part.joint !== "||";
+    return reached ? [{ name, result: "ran" }] : [];
+  });
 }
 
 // src/model/action.ts
@@ -342,6 +413,84 @@ function describeRequest(action, resource) {
   return oneLine(`${action} ${what}`, MAX_DETAIL);
 }
 
+// src/server/context.ts
+function toolsOf(message) {
+  if (message.type !== "assistant" || !Array.isArray(message.content)) return [];
+  return message.content.filter((part) => part.type === "tool");
+}
+
+// src/model/summary.ts
+var MAX_LENGTH2 = 2e4;
+var COLOUR = /\u001b\[[\d;]*m/g;
+var RUNNERS2 = [
+  {
+    name: /\b(?:vitest|jest)\b/,
+    failed: /^\s*(?:Test Files|Test Suites:|Tests:?)\s+(?:.*\D)?[1-9]\d* failed\b/m,
+    passed: [/^\s*(?:Test Files|Test Suites:)\s+(?:.*\D)?[1-9]\d* passed\b/m, /^\s*Tests:?\s+(?:.*\D)?[1-9]\d* passed\b/m]
+  },
+  {
+    name: /\bpytest\b/,
+    failed: /^[=\s]*(?:\d+ \w+, )*[1-9]\d* (?:failed|errors?)\b.* in [\d.]+s\b/m,
+    passed: [/^[=\s]*(?:\d+ \w+, )*[1-9]\d* passed\b.* in [\d.]+s\b/m]
+  },
+  { name: /\bruff\b/, failed: /^Found [1-9]\d* errors?\b(?! in )/m, passed: [/^All checks passed!$/m] },
+  { name: /\bmypy\b/, failed: /^Found [1-9]\d* errors? in /m, passed: [/^Success: no issues found in /m] },
+  { name: /\btsc\b/, failed: /\berror TS\d+: /, passed: [] },
+  { name: /^cargo\b/, failed: /^test result: FAILED\./m, passed: [] },
+  { name: /^go\b/, failed: /^--- FAIL: |^FAIL\t/m, passed: [] },
+  { name: /\bmocha\b/, failed: /^\s+[1-9]\d* failing$/m, passed: [] },
+  // `node --test` is no name of its own.
+  { name: /(?!)/, failed: /^(?:ℹ|#) fail [1-9]/m, passed: [/^(?:ℹ|#) pass [1-9]/m, /^(?:ℹ|#) fail 0$/m] }
+];
+var hasOwnTotal = (name) => RUNNERS2.some((runner) => runner.name.test(name));
+function summaryOf(output, name = "") {
+  const text2 = output.slice(-MAX_LENGTH2).replace(COLOUR, "");
+  const runners = hasOwnTotal(name) ? RUNNERS2.filter((runner) => runner.name.test(name)) : RUNNERS2;
+  if (runners.some(({ failed }) => failed.test(text2))) return "failed";
+  return runners.some(({ passed }) => passed.length > 0 && passed.every((each) => each.test(text2))) ? "ok" : void 0;
+}
+
+// src/server/deeds.ts
+var EDITS = /* @__PURE__ */ new Set(["edit", "write", "patch"]);
+var QUIET = /* @__PURE__ */ new Set([...EDITS, "read", "glob", "grep", "list", "todowrite", "webfetch", "websearch", "skill", "question", "subagent"]);
+function deedsOf(message) {
+  const { created } = message.time;
+  if (message.type === "shell") return [{ kind: "run", at: created, checks: checks(message.command, message, () => "") }];
+  const tools = toolsOf(message).filter((tool) => tool.state.status === "completed");
+  const edits = tools.filter((tool) => EDITS.has(tool.name));
+  const runs = tools.filter((tool) => !QUIET.has(tool.name)).map((tool) => ({
+    kind: "run",
+    at: startOf(tool),
+    checks: tool.name === "shell" ? checks(tool.state.input?.command, tool.state.metadata, () => said(tool)) : []
+  }));
+  const seen = strings(message.snapshot?.files);
+  const files = seen.length > 0 ? seen : edits.flatMap(edited);
+  if (files.length === 0) return runs;
+  const at = Math.max(created, ...edits.map(startOf), ...seen.length > 0 ? runs.filter((run) => run.checks.length === 0).map((run) => run.at) : []);
+  return [{ kind: "change", at, files }, ...runs];
+}
+var startOf = ({ time }) => time.ran ?? time.created;
+function checks(command, ended, output) {
+  if (typeof command !== "string") return [];
+  const found = checksOf(command, ended?.status === "exited" && typeof ended.exit === "number" ? ended.exit : void 0);
+  if (found.some((check) => check.result !== "ran")) return found;
+  const names = checksIn(command);
+  const known = names.filter((name) => names.length === 1 || hasOwnTotal(name) && names.filter((each) => each === name).length === 1);
+  if (known.length === 0) return found;
+  const text2 = output();
+  const totals = new Map(known.map((name) => [name, summaryOf(text2, name)]));
+  return names.flatMap((name) => {
+    const result = totals.get(name);
+    return result ? [{ name, result }] : found.filter((check) => check.name === name).slice(0, 1);
+  });
+}
+var said = ({ state }) => Array.isArray(state.content) ? state.content.map((part) => typeof part?.text === "string" ? part.text : "").join("\n") : "";
+function edited({ state }) {
+  const listed = Array.isArray(state.metadata?.files) ? strings(state.metadata.files.map((each) => each?.file)) : [];
+  return listed.length > 0 ? listed : strings([state.input?.path]);
+}
+var strings = (values) => Array.isArray(values) ? values.filter((value) => typeof value === "string" && value !== "") : [];
+
 // src/server/facts.ts
 var MAX_SESSIONS = 50;
 var MAX_AGENTS = 20;
@@ -368,7 +517,7 @@ var History = class {
     this.action = void 0;
     for (const message of messages) {
       this.#entries.set(message.id, toEntry(message));
-      const running = tools(message).findLast((tool) => tool.state.status === "running" && tool.name !== LIST);
+      const running = toolsOf(message).findLast((tool) => tool.state.status === "running" && tool.name !== LIST);
       if (running) this.action = describeTool(running.name, running.state.input);
     }
   }
@@ -464,13 +613,16 @@ function createFacts(ctx) {
         Promise.all([sessionID, ...children.map(({ id }) => id)].map(waitsOf))
       ]);
       const running = isRunning(session);
-      const facts = { title: oneLine(session.title ?? "", MAX_TITLE), running, ...sorted(own.history.entries(session.revert?.messageID)), agents, waits: waits.flat() };
+      const entries = own.history.entries(session.revert?.messageID);
+      const facts = { title: oneLine(session.title ?? "", MAX_TITLE), running, ...sorted(entries), agents, waits: waits.flat(), deeds: [...doneIn(entries), ...children.flatMap(({ id }) => doneIn(own.agents.get(id)?.history.entries() ?? [], true))] };
+      if (children.length >= MAX_AGENTS) facts.partial = true;
       if (running && own.history.action) facts.action = own.history.action;
       return facts;
     }
   };
 }
 var isRunning = ({ time }) => time.busy !== void 0 && time.busy > (time.idle ?? -1);
+var doneIn = (entries, agent = false) => entries.flatMap(({ deeds }) => agent ? deeds.map((deed) => ({ ...deed, agent: true })) : deeds);
 function sorted(entries) {
   const updates = [];
   const prompts = [];
@@ -501,17 +653,14 @@ function runsOf(entries, running, created) {
   if (running && !open) runs.push({ from: last2 });
   return runs;
 }
-function tools(message) {
-  if (message.type !== "assistant" || !Array.isArray(message.content)) return [];
-  return message.content.filter((part) => part.type === "tool");
-}
 function toEntry(message) {
   const at = message.time.created;
-  if (message.type === "user") return { kind: "prompt", at };
-  if (message.type === "idle") return { kind: "idle", at, outcome: message.outcome === "failed" || message.outcome === "interrupted" ? message.outcome : "succeeded" };
-  if (message.type !== "assistant") return { kind: message.type === "synthetic" ? "woken" : "other", at };
-  const updates = tools(message).filter((tool) => tool.name === LIST && tool.state.status === "completed").map((tool) => ({ id: tool.id, at: tool.time.completed ?? tool.time.created, ...parseList(tool.state.input) }));
-  return { kind: "said", at, updates };
+  const deeds = deedsOf(message);
+  if (message.type === "user") return { kind: "prompt", at, deeds };
+  if (message.type === "idle") return { kind: "idle", at, deeds, outcome: message.outcome === "failed" || message.outcome === "interrupted" ? message.outcome : "succeeded" };
+  if (message.type !== "assistant") return { kind: message.type === "synthetic" ? "woken" : "other", at, deeds };
+  const updates = toolsOf(message).filter((tool) => tool.name === LIST && tool.state.status === "completed").map((tool) => ({ id: tool.id, at: tool.time.completed ?? tool.time.created, ...parseList(tool.state.input) }));
+  return { kind: "said", at, deeds, updates };
 }
 
 // src/server/guide.ts

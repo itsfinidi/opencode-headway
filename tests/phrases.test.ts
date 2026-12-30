@@ -1,7 +1,7 @@
 import { expect, test } from "vitest"
 import { createT } from "../src/locale"
 import { describeTool } from "../src/model/action"
-import type { Agent, Progress } from "../src/model/types"
+import type { Agent, Progress, TaskFacts } from "../src/model/types"
 import { createPhrases } from "../src/phrases"
 
 const es = createPhrases(createT("es"))
@@ -85,4 +85,14 @@ test("an agent's line: who it is and what it does or needs", () => {
   expect(es.agentLine(agent())).toBe("general · Trabajando")
   expect(es.agentLine(agent({ status: "waiting", waitsFor: "read sample.env" }))).toBe("general · Te espera: read sample.env")
   expect(es.agentLine(agent({ status: "done" }))).toBe("general · Terminado")
+})
+
+test("what happened during a task, in one line", () => {
+  const line = (facts: TaskFacts) => es.facts({ text: "A", status: "completed", facts })
+  expect(line({ files: 3, checks: [{ name: "npm run lint", result: "ran" }, { name: "npm test", result: "ok" }] })).toBe("3 archivos · npm run lint: ejecutado · npm test: correcto")
+  expect(line({ files: 1, checks: [], untried: true })).toBe("1 archivo · nada ejecutado después del último cambio")
+  expect(line({ files: 0, checks: [{ name: "npm test", result: "failed" }], agents: true })).toBe("npm test: con errores · con subagentes")
+  expect(line({ files: 2, checks: [{ name: "npm test", result: "ok" }], stale: true })).toBe("2 archivos · npm test: correcto, antes del último cambio")
+  expect(line({ files: 2, checks: [{ name: "npm run lint", result: "ok" }, { name: "npm test", result: "ok" }], stale: true })).toBe("2 archivos · npm run lint: correcto · npm test: correcto, antes del último cambio")
+  expect(es.facts({ text: "A", status: "completed" })).toBe("")
 })

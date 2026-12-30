@@ -40,6 +40,25 @@ export interface Message {
   time: { created: number }
   outcome?: unknown
   content?: unknown
+  /** In the agent's messages, when the folder is under version control: the files its step changed. */
+  snapshot?: { files?: unknown }
+  /** In a command of the user's own. */
+  command?: unknown
+  status?: unknown
+  exit?: unknown
+}
+
+export interface ToolPart {
+  id: string
+  name: string
+  state: { status: string; input?: Record<string, unknown> | null; content?: unknown; metadata?: { status?: unknown; exit?: unknown; files?: unknown } }
+  time: { created: number; ran?: number; completed?: number }
+}
+
+/** The tool calls of a message. */
+export function toolsOf(message: Message): ToolPart[] {
+  if (message.type !== "assistant" || !Array.isArray(message.content)) return []
+  return (message.content as (ToolPart & { type: string })[]).filter((part) => part.type === "tool")
 }
 
 export interface ServerEvent {

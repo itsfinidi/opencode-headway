@@ -93,3 +93,12 @@ test("parts of Headway that don't work are named at the end, with a plan or with
   expect(texts(draw(ready({ state: "none", strip: false, tasks: [], problems })))).toContain("server.guide · Error")
   expect(texts(draw(ready({ problems: [] })))).not.toContain("Una parte de Headway no funciona")
 })
+
+test("under a done task, what happened during it; in amber when a check failed", () => {
+  const [first, second, ...others] = progress().tasks
+  const tasks = [{ ...first!, facts: { files: 2, checks: [{ name: "npm test", result: "ok" as const }] } }, { ...second!, facts: { files: 0, checks: [{ name: "npm test", result: "failed" as const }] } }, ...others]
+  const root = draw(ready({ tasks }))
+  const line = (text: string) => walk(root).find((each) => each.text === text)
+  expect(line("2 archivos · npm test: correcto")!.props.color).toBe("text-weaker")
+  expect(line("npm test: con errores")!.props.color).toBe("status-warning")
+})

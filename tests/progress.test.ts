@@ -16,6 +16,7 @@ const facts = (more: Partial<Facts> = {}): Facts => ({
   idles: [],
   agents: [],
   waits: [],
+  deeds: [],
   ...more,
 })
 const agent = (more: Partial<AgentFacts> = {}): AgentFacts => ({ id: "ses_child", name: "general", text: "Mirar librerías", running: true, runs: [{ from: 12 }], ...more })

@@ -258,6 +258,14 @@ var en = {
   "more.other": "and {{count}} more tasks",
   "section.next": "Next",
   "section.done": "Done",
+  "facts.files.one": "{{count}} file",
+  "facts.files.other": "{{count}} files",
+  "facts.ok": "{{name}}: passed",
+  "facts.failed": "{{name}}: failed",
+  "facts.ran": "{{name}}: run",
+  "facts.stale": "{{checks}}, before the last change",
+  "facts.untried": "nothing run after the last change",
+  "facts.agents": "with subagents",
   "task.completed": "Done",
   "task.in_progress": "In progress",
   "task.pending": "Pending",
@@ -312,6 +320,14 @@ var es = {
   "more.other": "y {{count}} tareas más",
   "section.next": "Después",
   "section.done": "Hecho",
+  "facts.files.one": "{{count}} archivo",
+  "facts.files.other": "{{count}} archivos",
+  "facts.ok": "{{name}}: correcto",
+  "facts.failed": "{{name}}: con errores",
+  "facts.ran": "{{name}}: ejecutado",
+  "facts.stale": "{{checks}}, antes del último cambio",
+  "facts.untried": "nada ejecutado después del último cambio",
+  "facts.agents": "con subagentes",
   "task.completed": "Hecha",
   "task.in_progress": "En curso",
   "task.pending": "Pendiente",
@@ -366,6 +382,14 @@ var fr = {
   "more.other": "et {{count}} autres tâches",
   "section.next": "À suivre",
   "section.done": "Terminé",
+  "facts.files.one": "{{count}} fichier",
+  "facts.files.other": "{{count}} fichiers",
+  "facts.ok": "{{name}} : réussi",
+  "facts.failed": "{{name}} : échoué",
+  "facts.ran": "{{name}} : exécuté",
+  "facts.stale": "{{checks}}, avant la dernière modification",
+  "facts.untried": "rien d’exécuté après la dernière modification",
+  "facts.agents": "avec des sous-agents",
   "task.completed": "Terminée",
   "task.in_progress": "En cours",
   "task.pending": "À faire",
@@ -420,6 +444,14 @@ var de = {
   "more.other": "und {{count}} weitere Aufgaben",
   "section.next": "Als Nächstes",
   "section.done": "Erledigt",
+  "facts.files.one": "{{count}} Datei",
+  "facts.files.other": "{{count}} Dateien",
+  "facts.ok": "{{name}}: bestanden",
+  "facts.failed": "{{name}}: fehlgeschlagen",
+  "facts.ran": "{{name}}: ausgeführt",
+  "facts.stale": "{{checks}}, vor der letzten Änderung",
+  "facts.untried": "nach der letzten Änderung nichts ausgeführt",
+  "facts.agents": "mit Unteragenten",
   "task.completed": "Erledigt",
   "task.in_progress": "In Arbeit",
   "task.pending": "Offen",
@@ -474,6 +506,14 @@ var it = {
   "more.other": "e altre {{count}} attività",
   "section.next": "Da fare",
   "section.done": "Fatto",
+  "facts.files.one": "{{count}} file modificato",
+  "facts.files.other": "{{count}} file modificati",
+  "facts.ok": "{{name}}: riuscito",
+  "facts.failed": "{{name}}: fallito",
+  "facts.ran": "{{name}}: eseguito",
+  "facts.stale": "{{checks}}, prima dell’ultima modifica",
+  "facts.untried": "niente eseguito dopo l’ultima modifica",
+  "facts.agents": "con subagenti",
   "task.completed": "Completata",
   "task.in_progress": "In corso",
   "task.pending": "Da fare",
@@ -528,6 +568,14 @@ var br = {
   "more.other": "e mais {{count}} tarefas",
   "section.next": "A seguir",
   "section.done": "Concluído",
+  "facts.files.one": "{{count}} arquivo",
+  "facts.files.other": "{{count}} arquivos",
+  "facts.ok": "{{name}}: passou",
+  "facts.failed": "{{name}}: falhou",
+  "facts.ran": "{{name}}: executado",
+  "facts.stale": "{{checks}}, antes da última alteração",
+  "facts.untried": "nada executado depois da última alteração",
+  "facts.agents": "com subagentes",
   "task.completed": "Concluída",
   "task.in_progress": "Em andamento",
   "task.pending": "Pendente",
@@ -582,6 +630,14 @@ var zh = {
   "more.other": "还有 {{count}} 个任务",
   "section.next": "接下来",
   "section.done": "已完成",
+  "facts.files.one": "{{count}} 个文件",
+  "facts.files.other": "{{count}} 个文件",
+  "facts.ok": "{{name}}：通过",
+  "facts.failed": "{{name}}：失败",
+  "facts.ran": "{{name}}：已运行",
+  "facts.stale": "{{checks}}，在最后一次更改之前",
+  "facts.untried": "最后一次更改后未运行任何命令",
+  "facts.agents": "含子智能体",
   "task.completed": "已完成",
   "task.in_progress": "进行中",
   "task.pending": "待办",
@@ -636,6 +692,14 @@ var ja = {
   "more.other": "ほか {{count}} 件のタスク",
   "section.next": "このあと",
   "section.done": "完了",
+  "facts.files.one": "ファイル {{count}} 件",
+  "facts.files.other": "ファイル {{count}} 件",
+  "facts.ok": "{{name}}：成功",
+  "facts.failed": "{{name}}：失敗",
+  "facts.ran": "{{name}}：実行済み",
+  "facts.stale": "{{checks}}（最後の変更より前）",
+  "facts.untried": "最後の変更のあとは何も実行していません",
+  "facts.agents": "サブエージェントを含む",
   "task.completed": "完了",
   "task.in_progress": "進行中",
   "task.pending": "未着手",
@@ -690,6 +754,14 @@ var ko = {
   "more.other": "그 외 작업 {{count}}개",
   "section.next": "다음",
   "section.done": "완료",
+  "facts.files.one": "파일 {{count}}개",
+  "facts.files.other": "파일 {{count}}개",
+  "facts.ok": "{{name}}: 통과",
+  "facts.failed": "{{name}}: 실패",
+  "facts.ran": "{{name}}: 실행함",
+  "facts.stale": "{{checks}}, 마지막 변경 전",
+  "facts.untried": "마지막 변경 후 실행한 것 없음",
+  "facts.agents": "서브에이전트 포함",
   "task.completed": "완료",
   "task.in_progress": "진행 중",
   "task.pending": "대기",
@@ -746,6 +818,7 @@ function oneLine(text, max = Infinity) {
 }
 
 // src/phrases.ts
+var alerts = ({ facts }) => facts?.checks.some((check) => check.result === "failed") ?? false;
 function createPhrases(t) {
   const action = ({ kind, detail: detail2 }) => detail2 ? t(`action.${kind}`, { detail: detail2 }) : t(`action.${kind}.none`);
   const waitsFor = (what) => t("waits.for", { what: what || t("wait.question") });
@@ -786,6 +859,16 @@ function createPhrases(t) {
     summary(progress) {
       if (progress.state === "done") return [t("tasks", { count: progress.done }), detail(progress)].filter(Boolean).join(" ");
       return progress.state === "previous" ? task(progress) : detail(progress);
+    },
+    facts({ facts }) {
+      if (!facts) return "";
+      const checks = facts.checks.map(({ name, result }) => t(`facts.${result}`, { name })).join(" · ");
+      return [
+        facts.files > 0 ? t("facts.files", { count: facts.files }) : "",
+        facts.stale ? t("facts.stale", { checks }) : checks,
+        facts.untried ? t("facts.untried") : "",
+        facts.agents ? t("facts.agents") : ""
+      ].filter(Boolean).join(" · ");
     },
     count: ({ done, total }, short) => short ? `${done}/${total}` : t("count", { done, total }),
     waits: (count) => t("waits", { count }),
@@ -976,7 +1059,7 @@ function detailLines(state, x, room, now) {
     ...headline,
     ...inside.map((line) => [span("  ", "muted"), ...line]),
     ...section(x.t("section.next"), next, (task) => item(span("○ ", "muted"), wrap(task.text, room - 2), "text")),
-    ...section(x.t("section.done"), done, (task) => [finished(x, task, room)]),
+    ...section(x.t("section.done"), done, (task) => [finished(x, task, room), ...happened(x, task, room)]),
     ...progress.more ? [[], [span(x.t("more", { count: progress.more }), "muted")]] : [],
     ...problems
   ].map((line) => clip(line, room));
@@ -986,6 +1069,10 @@ var section = (title, tasks, draw) => tasks.length === 0 ? [] : [[], [span(title
 function finished(x, { text, status, ms }, room) {
   const cancelled = status === "cancelled";
   return spread([cancelled ? span("- ", "muted") : span("✓ ", "success"), span(oneLine(text), "muted", cancelled ? { strike: true } : {})], ms === void 0 ? [] : [span(x.duration(ms), "muted")], room);
+}
+function happened(x, task, room) {
+  const facts = x.facts(task);
+  return facts === "" ? [] : wrap(facts, room - 2).map((line) => [span("  ", "muted"), span(line, alerts(task) ? "warning" : "muted")]);
 }
 function agentLines(x, agent, room, now) {
   const waiting = agent.status === "waiting";

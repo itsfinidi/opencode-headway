@@ -1,6 +1,6 @@
 import { expect, test } from "vitest"
 import { describeRequest, describeTool } from "../src/model/action"
-import { commandName as name } from "../src/model/command"
+import { checksOf, commandName as name } from "../src/model/command"
 
 const SECRET = "EXAMPLE-not-a-real-key"
 
@@ -80,4 +80,41 @@ test("the action and what waits for permission say no more than that", () => {
   expect(describeRequest("anything", `https://example.com/?token=${SECRET}`)).toBe("anything example.com")
   expect(describeRequest("read", "sample.env")).toBe("read sample.env")
   expect(describeRequest("edit", undefined)).toBe("edit")
+})
+
+const checks = (command: string, exit?: number) => checksOf(command, exit).map(({ name, result }) => `${name}: ${result}`)
+
+test("a check is told by its name", () => {
+  for (const command of ["npm test", "npm run lint", "npm run typecheck", "npx vitest run", "cargo clippy", "go vet ./...", "python -m pytest", "pytest -q", "tsc --noEmit", "make build", "node dev/check.mjs", "npm run test:e2e"]) expect(checks(command, 0), command).toHaveLength(1)
+  for (const command of ["ls", "cat a.test.ts", "git status", "git check-ignore x", "test -f a", "npm install", "curl https://example.com/test", "echo test", "node server.js", "$X test"]) expect(checks(command, 0), command).toEqual([])
+})
+
+test("it went well or badly only when the exit code says so of it", () => {
+  expect(checks("npm test", 0)).toEqual(["npm test: ok"])
+  expect(checks("npm test", 1)).toEqual(["npm test: failed"])
+  expect(checks("npm test")).toEqual(["npm test: ran"])
+  expect(checks("cd web && npm test 2>&1", 1)).toEqual(["npm test: failed"])
+  expect(checks("npm run lint; npm test", 0)).toEqual(["npm run lint: ran", "npm test: ok"])
+  expect(checks("cat > a.ts <<'EOF'\nnpm run lint\nEOF\nnpm test", 1)).toEqual(["npm test: failed"])
+})
+
+test("several in a row share one exit code", () => {
+  expect(checks("npm run lint && npm test", 0)).toEqual(["npm run lint: ok", "npm test: ok"])
+  // One of the two failed, and the second may not even have run.
+  expect(checks("npm run lint && npm test", 1)).toEqual(["npm run lint && npm test: failed"])
+  expect(checks("npm test && git push", 0)).toEqual(["npm test: ok"])
+  expect(checks("npm test && git push", 1)).toEqual(["npm test: ran"])
+  expect(checks("git pull && npm test", 1)).toEqual([])
+})
+
+test("a check whose exit code is lost only ran, and one that may not have run is not told", () => {
+  expect(checks("npm test 2>&1 | tail -5", 0)).toEqual(["npm test: ran"])
+  expect(checks("cd web && npm test | tail -5", 0)).toEqual(["npm test: ran"])
+  expect(checks("cd web && npm test | tail -5", 1)).toEqual([])
+  expect(checks("npm test || true", 0)).toEqual(["npm test: ran"])
+  expect(checks("npm test &", 0)).toEqual(["npm test: ran"])
+  expect(checks("npm test; echo done", 0)).toEqual(["npm test: ran"])
+  expect(checks("ls || npm test", 0)).toEqual([])
+  expect(checks("ls && npm test; echo done", 0)).toEqual([])
+  for (const command of ["! npm test", "if npm test; then x; fi", "(npm test)"]) expect(checks(command, 0), command).toEqual([])
 })

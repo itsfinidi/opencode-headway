@@ -1,5 +1,5 @@
 // What both apps write about the progress.
-import type { Action, Agent, Progress } from "./model/types"
+import type { Action, Agent, Progress, Task } from "./model/types"
 import { oneLine } from "./model/text"
 
 /** Text `key` in the app's language; with a number `args.count`, in its plural form. */
@@ -21,7 +21,12 @@ export interface Phrases {
   agents(count: number): string
   agentLine(agent: Agent): string
   duration(ms: number): string
+  /** What was seen to happen during a finished task; "" when nothing is known. */
+  facts(task: Task): string
 }
+
+/** Whether something went wrong in it that must not be missed. */
+export const alerts = ({ facts }: Task) => facts?.checks.some((check) => check.result === "failed") ?? false
 
 export function createPhrases(t: T): Phrases {
   const action = ({ kind, detail }: Action) => (detail ? t(`action.${kind}`, { detail }) : t(`action.${kind}.none`))
@@ -64,6 +69,16 @@ export function createPhrases(t: T): Phrases {
     summary(progress) {
       if (progress.state === "done") return [t("tasks", { count: progress.done }), detail(progress)].filter(Boolean).join(" ")
       return progress.state === "previous" ? task(progress) : detail(progress)
+    },
+    facts({ facts }) {
+      if (!facts) return ""
+      const checks = facts.checks.map(({ name, result }) => t(`facts.${result}`, { name })).join(" · ")
+      return [
+        facts.files > 0 ? t("facts.files", { count: facts.files }) : "",
+        facts.stale ? t("facts.stale", { checks }) : checks,
+        facts.untried ? t("facts.untried") : "",
+        facts.agents ? t("facts.agents") : "",
+      ].filter(Boolean).join(" · ")
     },
     count: ({ done, total }, short) => (short ? `${done}/${total}` : t("count", { done, total })),
     waits: (count) => t("waits", { count }),
