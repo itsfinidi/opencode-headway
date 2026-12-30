@@ -15,7 +15,10 @@ const list = (...tasks: string[]) => ({ todos: tasks.map((task) => ({ content: t
 type Session = { id: string; title?: string; agent?: string; parentID?: string; revert?: { messageID?: string }; time: { created: number; busy?: number; idle?: number } }
 function world() {
   const sessions: Record<string, Session> = { root: { id: "root", title: "Acceso", time: { created: 0, busy: 1 } } }
-  const messages: Record<string, unknown[]> = { root: [] }
+  // OpenCode tells of every new message; one added to a list in place has to be told by the test.
+  const messages: Record<string, unknown[]> = new Proxy({ root: [] } as Record<string, unknown[]>, {
+    set: (all, id: string, now: unknown[]) => ((all[id] = now), facts.touch(id), true),
+  })
   const permissions: Record<string, unknown[]> = {}
   const forms: Record<string, unknown[]> = {}
   const reads: string[] = []
@@ -50,7 +53,8 @@ function world() {
     held.set(id, new Promise((resolve) => (release = resolve)))
     return release
   }
-  return { sessions, messages, permissions, forms, reads, listed, fail, hold, facts: createFacts(ctx) }
+  const facts = createFacts(ctx)
+  return { sessions, messages, permissions, forms, reads, listed, fail, hold, facts }
 }
 
 test("the plan, the user's messages and what the agent does now", async () => {
@@ -220,6 +224,45 @@ test("a subagent's messages are read again only after something happened to it",
   expect(listed[0]).toEqual({ parentID: "root", limit: 20, order: "desc" })
 })
 
+test("the session's own messages are read again only after something happened to it, not to a subagent", async () => {
+  const { facts, sessions, reads } = world()
+  sessions.kid = { id: "kid", title: "x", parentID: "root", time: { created: 10, busy: 10 } }
+  await facts.read("root")
+  facts.touch("kid")
+  await facts.read("root")
+  expect(reads.filter((id) => id === "root")).toHaveLength(1)
+  facts.touch("root")
+  await facts.read("root")
+  expect(reads.filter((id) => id === "root")).toHaveLength(2)
+})
+
+test("a change that comes while the session is being read is read next time", async () => {
+  const { facts, messages, hold } = world()
+  const release = hold("root")
+  const early = facts.read("root")
+  await new Promise((resolve) => setTimeout(resolve))
+  messages.root = [said("m1", 1, call("todowrite", list("A:in_progress"), 2))]
+  release()
+  expect((await early).updates).toEqual([])
+  expect((await facts.read("root")).updates).toHaveLength(1)
+})
+
+test("a subagent without subagents is not asked for them again until it has one", async () => {
+  const { facts, sessions, listed } = world()
+  for (let i = 0; i < 5; i++) sessions[`k${i}`] = { id: `k${i}`, parentID: "root", time: { created: i } }
+  await facts.read("root")
+  expect(listed).toHaveLength(6)
+  await facts.read("root")
+  expect(listed).toHaveLength(7)
+  sessions.grandkid = { id: "grandkid", parentID: "k1", time: { created: 9 } }
+  facts.born("k1")
+  expect((await facts.read("root")).agents.map(({ id }) => id)).toContain("grandkid")
+  facts.missed()
+  listed.length = 0
+  await facts.read("root")
+  expect(listed).toHaveLength(7)
+})
+
 test("two reads at once get the same news of a subagent", async () => {
   const { facts, messages, sessions } = world()
   sessions.kid = { id: "kid", title: "x", parentID: "root", time: { created: 10, busy: 10 } }
@@ -245,6 +288,8 @@ test("an answer that comes late does not undo a newer one", async () => {
   messages.root = [said("m1", 1, call("todowrite", list("A:in_progress"), 2))]
   const release = hold("root")
   const late = facts.read("root")
+  // It has already asked for the messages.
+  await new Promise((resolve) => setTimeout(resolve))
   messages.root = [said("m1", 1, call("todowrite", list("A:in_progress"), 2)), said("m2", 3, call("todowrite", list("A:completed"), 4), call("shell", { command: "npm test" }, 5, "running"))]
   await facts.read("root")
   release()

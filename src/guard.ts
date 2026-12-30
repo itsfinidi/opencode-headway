@@ -1,15 +1,18 @@
 // Nothing may throw or reject into the app. Every callback the app calls goes through `guard`
-// or `guardAsync`: a failure gives the fallback and is kept, by part.
+// or `guardAsync`: a failure gives the fallback and is kept, by part, until that part works again.
 
 /** An error name that is a plain identifier; anything else is recorded as "Error". */
 const NAME = /^[A-Za-z_$][A-Za-z0-9_$]{0,39}$/
 
 const recorded = new Map<string, string>()
 
-/** What went wrong, by part: the last error of each. Never message text. */
+/** What does not work now, by part: the last error of each, until it works again. Never message text. */
 export function problems(): ReadonlyMap<string, string> {
   return new Map(recorded)
 }
+
+/** The same to be read by a person: `strip.render · TypeError`. */
+export const failing = (): string[] => [...recorded].map(([name, error]) => `${name} · ${error.split(":")[0]}`)
 
 /**
  * Runs `fn`; when it throws, records the error under `name` and returns `fallback`. Never throws.
@@ -18,8 +21,14 @@ export function problems(): ReadonlyMap<string, string> {
 export function guard<T>(name: string, fn: () => T, fallback: T): T {
   try {
     const result = fn()
-    if (!isThenable(result)) return result
-    return result.then(undefined, (error: unknown) => {
+    if (!isThenable(result)) {
+      recorded.delete(name)
+      return result
+    }
+    return result.then((value) => {
+      recorded.delete(name)
+      return value
+    }, (error: unknown) => {
       record(name, error)
       return fallback
     }) as T
@@ -33,7 +42,8 @@ export function guard<T>(name: string, fn: () => T, fallback: T): T {
 export function guardAsync(name: string, fn: () => unknown): void {
   try {
     const result = fn()
-    if (isThenable(result)) result.then(undefined, (error: unknown) => record(name, error))
+    if (isThenable(result)) result.then(() => void recorded.delete(name), (error: unknown) => record(name, error))
+    else recorded.delete(name)
   } catch (error) {
     record(name, error)
   }

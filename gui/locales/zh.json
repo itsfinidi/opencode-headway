@@ -31,6 +31,7 @@
   "empty.hint": "智能体开始处理多步骤的工作时，计划会显示在这里。",
   "missing": "此会话的服务器上没有 Headway",
   "missing.hint": "在那台服务器上也安装它，即可查看此会话的计划。",
+  "problems": "Headway 的一部分无法工作",
   "loading": "正在读取计划…",
   "agent.working": "工作中",
   "agent.done": "已结束",

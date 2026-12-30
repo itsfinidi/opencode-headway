@@ -6,6 +6,9 @@ import { Plugin } from "@opencode/plugin/tui";
 import { createEffect as createEffect2, createMemo as createMemo2, createRoot, createSignal as createSignal3, Show as Show2, untrack } from "solid-js";
 
 // src/client/clock.ts
+function withProblems(progress, own) {
+  return own.length === 0 ? progress : { ...progress, problems: [...progress.problems ?? [], ...own] };
+}
 function toLocal({ now, ...progress }, here) {
   const shift = here - now;
   if (!Number.isFinite(shift)) return progress;
@@ -176,11 +179,18 @@ function justFinished(before, after) {
 // src/guard.ts
 var NAME = /^[A-Za-z_$][A-Za-z0-9_$]{0,39}$/;
 var recorded = /* @__PURE__ */ new Map();
+var failing = () => [...recorded].map(([name, error]) => `${name} · ${error.split(":")[0]}`);
 function guard(name, fn, fallback) {
   try {
     const result = fn();
-    if (!isThenable(result)) return result;
-    return result.then(void 0, (error) => {
+    if (!isThenable(result)) {
+      recorded.delete(name);
+      return result;
+    }
+    return result.then((value) => {
+      recorded.delete(name);
+      return value;
+    }, (error) => {
       record(name, error);
       return fallback;
     });
@@ -192,7 +202,8 @@ function guard(name, fn, fallback) {
 function guardAsync(name, fn) {
   try {
     const result = fn();
-    if (isThenable(result)) result.then(void 0, (error) => record(name, error));
+    if (isThenable(result)) result.then(() => void recorded.delete(name), (error) => record(name, error));
+    else recorded.delete(name);
   } catch (error) {
     record(name, error);
   }
@@ -256,6 +267,7 @@ var en = {
   "empty.hint": "When the agent takes on something with several steps, its plan shows up here.",
   "missing": "Headway isn't on this session's server",
   "missing.hint": "Install it there too to see this session's plan.",
+  "problems": "Part of Headway isn't working",
   "loading": "Reading the plan…",
   "agent.working": "Working",
   "agent.done": "Finished",
@@ -309,6 +321,7 @@ var es = {
   "empty.hint": "Cuando el agente empiece algo de varios pasos, su plan aparecerá aquí.",
   "missing": "Headway no está en el servidor de esta sesión",
   "missing.hint": "Instálalo también allí para ver el plan de esta sesión.",
+  "problems": "Una parte de Headway no funciona",
   "loading": "Leyendo el plan…",
   "agent.working": "Trabajando",
   "agent.done": "Terminado",
@@ -362,6 +375,7 @@ var fr = {
   "empty.hint": "Quand l’agent se lancera dans un travail en plusieurs étapes, son plan s’affichera ici.",
   "missing": "Headway n’est pas sur le serveur de cette session",
   "missing.hint": "Installez-le aussi là-bas pour voir le plan de cette session.",
+  "problems": "Une partie de Headway ne fonctionne pas",
   "loading": "Lecture du plan…",
   "agent.working": "Au travail",
   "agent.done": "Terminé",
@@ -415,6 +429,7 @@ var de = {
   "empty.hint": "Sobald der Agent etwas mit mehreren Schritten beginnt, erscheint sein Plan hier.",
   "missing": "Headway fehlt auf dem Server dieser Sitzung",
   "missing.hint": "Installiere es auch dort, um den Plan dieser Sitzung zu sehen.",
+  "problems": "Ein Teil von Headway funktioniert nicht",
   "loading": "Plan wird gelesen…",
   "agent.working": "Arbeitet",
   "agent.done": "Fertig",
@@ -468,6 +483,7 @@ var it = {
   "empty.hint": "Quando l'agente inizierà un lavoro in più passaggi, il suo piano apparirà qui.",
   "missing": "Headway non è sul server di questa sessione",
   "missing.hint": "Installalo anche lì per vedere il piano di questa sessione.",
+  "problems": "Una parte di Headway non funziona",
   "loading": "Lettura del piano…",
   "agent.working": "Al lavoro",
   "agent.done": "Completato",
@@ -521,6 +537,7 @@ var br = {
   "empty.hint": "Quando o agente começar algo com várias etapas, o plano dele aparecerá aqui.",
   "missing": "O Headway não está no servidor desta sessão",
   "missing.hint": "Instale-o lá também para ver o plano desta sessão.",
+  "problems": "Uma parte do Headway não funciona",
   "loading": "Lendo o plano…",
   "agent.working": "Trabalhando",
   "agent.done": "Concluído",
@@ -574,6 +591,7 @@ var zh = {
   "empty.hint": "智能体开始处理多步骤的工作时，计划会显示在这里。",
   "missing": "此会话的服务器上没有 Headway",
   "missing.hint": "在那台服务器上也安装它，即可查看此会话的计划。",
+  "problems": "Headway 的一部分无法工作",
   "loading": "正在读取计划…",
   "agent.working": "工作中",
   "agent.done": "已结束",
@@ -627,6 +645,7 @@ var ja = {
   "empty.hint": "エージェントが複数の手順からなる作業を始めると、ここに計画が表示されます。",
   "missing": "このセッションのサーバーに Headway がありません",
   "missing.hint": "このセッションの計画を見るには、そのサーバーにもインストールしてください。",
+  "problems": "Headway の一部が動作していません",
   "loading": "計画を読み込み中…",
   "agent.working": "作業中",
   "agent.done": "終了",
@@ -680,6 +699,7 @@ var ko = {
   "empty.hint": "에이전트가 여러 단계로 된 작업을 시작하면 여기에 계획이 표시됩니다.",
   "missing": "이 세션의 서버에 Headway가 없습니다",
   "missing.hint": "이 세션의 계획을 보려면 그 서버에도 설치하세요.",
+  "problems": "Headway의 일부가 작동하지 않습니다",
   "loading": "계획을 읽는 중…",
   "agent.working": "작업 중",
   "agent.done": "끝남",
@@ -931,9 +951,10 @@ function detailLines(state, x, room, now) {
   if (state.status === "missing") return [...words(x.t("missing"), "strong", true), ...words(x.t("missing.hint"), "muted")];
   const { progress, sessionID } = state;
   const agents = alive(progress);
+  const problems = progress.problems?.length ? [[], ...words(x.t("problems"), "strong"), ...progress.problems.flatMap((problem) => words(problem, "muted"))] : [];
   if (progress.state === "none") {
     const running = agents.flatMap((agent) => agentLines(x, agent, room, now));
-    return [...words(x.t("empty"), "strong", true), ...words(x.t("empty.hint"), "muted"), ...running.length > 0 ? [[], ...running] : []];
+    return [...words(x.t("empty"), "strong", true), ...words(x.t("empty.hint"), "muted"), ...running.length > 0 ? [[], ...running] : [], ...problems];
   }
   const count = span(x.count(progress, true), "text");
   const bar = segments(progress, room - columns(count.text) - 2);
@@ -956,7 +977,8 @@ function detailLines(state, x, room, now) {
     ...inside.map((line) => [span("  ", "muted"), ...line]),
     ...section(x.t("section.next"), next, (task) => item(span("○ ", "muted"), wrap(task.text, room - 2), "text")),
     ...section(x.t("section.done"), done, (task) => [finished(x, task, room)]),
-    ...progress.more ? [[], [span(x.t("more", { count: progress.more }), "muted")]] : []
+    ...progress.more ? [[], [span(x.t("more", { count: progress.more }), "muted")]] : [],
+    ...problems
   ].map((line) => clip(line, room));
 }
 var item = (symbol, lines, tone, more = {}) => lines.map((line, index) => [index === 0 ? symbol : span("  ", "muted"), span(line, tone, more)]);
@@ -1019,7 +1041,7 @@ function setup(context) {
     async snapshot({ sessionID, directory }) {
       try {
         const answer = await rpc.snapshot({ sessionID }, { location: { directory } });
-        return { ok: true, progress: toLocal(answer, Date.now()) };
+        return { ok: true, progress: withProblems(toLocal(answer, Date.now()), failing()) };
       } catch (error) {
         return toFailure(error);
       }

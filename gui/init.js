@@ -2,6 +2,9 @@
 "use strict";
 
 // src/client/clock.ts
+function withProblems(progress, own) {
+  return own.length === 0 ? progress : { ...progress, problems: [...progress.problems ?? [], ...own] };
+}
 function toLocal({ now, ...progress }, here) {
   const shift = here - now;
   if (!Number.isFinite(shift)) return progress;
@@ -172,11 +175,18 @@ function justFinished(before, after) {
 // src/guard.ts
 var NAME = /^[A-Za-z_$][A-Za-z0-9_$]{0,39}$/;
 var recorded = /* @__PURE__ */ new Map();
+var failing = () => [...recorded].map(([name, error]) => `${name} · ${error.split(":")[0]}`);
 function guard(name, fn, fallback) {
   try {
     const result = fn();
-    if (!isThenable(result)) return result;
-    return result.then(void 0, (error) => {
+    if (!isThenable(result)) {
+      recorded.delete(name);
+      return result;
+    }
+    return result.then((value) => {
+      recorded.delete(name);
+      return value;
+    }, (error) => {
       record(name, error);
       return fallback;
     });
@@ -188,7 +198,8 @@ function guard(name, fn, fallback) {
 function guardAsync(name, fn) {
   try {
     const result = fn();
-    if (isThenable(result)) result.then(void 0, (error) => record(name, error));
+    if (isThenable(result)) result.then(() => void recorded.delete(name), (error) => record(name, error));
+    else recorded.delete(name);
   } catch (error) {
     record(name, error);
   }
@@ -383,7 +394,7 @@ function panel(ui2, state, x, { now, calm }) {
   const moves = !calm && !state.stale;
   const agents = progress.agents.filter((agent) => agent.status !== "done");
   if (progress.state === "none")
-    return [message(ui2, x.t("empty"), x.t("empty.hint")), ...agents.length > 0 ? [ui2.col({ w: "full", gap: 2 }, agents.map((agent) => agentRow(ui2, x, agent, now, moves)))] : []];
+    return [message(ui2, x.t("empty"), x.t("empty.hint")), ...agents.length > 0 ? [ui2.col({ w: "full", gap: 2 }, agents.map((agent) => agentRow(ui2, x, agent, now, moves)))] : [], ...problems(ui2, x, progress)];
   const next = progress.tasks.filter((task2, index) => index !== progress.current && (task2.status === "pending" || task2.status === "in_progress"));
   const done = progress.tasks.filter((task2) => task2.status === "completed" || task2.status === "cancelled");
   const going = moves && (progress.state === "working" || progress.state === "waiting-agents");
@@ -398,9 +409,14 @@ function panel(ui2, state, x, { now, calm }) {
     card(ui2, x, progress, sessionID, agents, now, moves),
     list(ui2, x, x.t("section.next"), next),
     list(ui2, x, x.t("section.done"), done),
-    progress.more ? ui2.text(x.t("more", { count: progress.more }), { size: 12, color: "text-weaker" }) : null
+    progress.more ? ui2.text(x.t("more", { count: progress.more }), { size: 12, color: "text-weaker" }) : null,
+    ...problems(ui2, x, progress)
   ].filter((each) => each !== null);
 }
+var problems = (ui2, x, { problems: problems2 = [] }) => problems2.length === 0 ? [] : [ui2.col({ w: "full", gap: 5 }, [
+  ui2.text(x.t("problems"), { size: 12, weight: "semibold", color: "text-weak", wrap: true }),
+  ...problems2.map((problem) => ui2.text(problem, { size: 12, mono: true, color: "text-weaker", wrap: true }))
+])];
 var message = (ui2, title, hint) => ui2.col({ w: "full", gap: 5 }, [
   ui2.text(title, { size: 15, weight: "semibold", color: "text-strong", wrap: true }),
   ui2.text(hint, { size: 13, color: "text-weak", wrap: true })
@@ -580,7 +596,7 @@ var toTarget = (session) => session ? { sessionID: session.id, directory: sessio
 function toAnswer({ ok, json, error }) {
   const body = typeof json === "object" && json !== null ? json : {};
   if (!ok) return { ok: false, missing: body.type === "rpc.unavailable" || (error ?? "").includes(`RPC is unavailable: ${Headway.id}`) };
-  return isSnapshot(body.output) ? { ok: true, progress: toLocal(body.output, Date.now()) } : { ok: false, missing: false };
+  return isSnapshot(body.output) ? { ok: true, progress: withProblems(toLocal(body.output, Date.now()), failing()) } : { ok: false, missing: false };
 }
 var isSnapshot = (value) => {
   const { state, tasks, agents, waits } = value ?? {};

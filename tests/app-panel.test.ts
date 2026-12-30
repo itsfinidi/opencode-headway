@@ -86,3 +86,10 @@ test("tasks that don't fit are counted at the end", () => {
 test("when the task in hand is one of those, the card says how many tasks there are", () => {
   expect(texts(draw(ready({ current: undefined, action: undefined, total: 5000, more: 4800 })))).toContain("5000 tareas")
 })
+
+test("parts of Headway that don't work are named at the end, with a plan or without one", () => {
+  const problems = ["server.guide · Error", "strip.render · TypeError"]
+  expect(texts(draw(ready({ problems }))).slice(-3)).toEqual(["Una parte de Headway no funciona", ...problems])
+  expect(texts(draw(ready({ state: "none", strip: false, tasks: [], problems })))).toContain("server.guide · Error")
+  expect(texts(draw(ready({ problems: [] })))).not.toContain("Una parte de Headway no funciona")
+})

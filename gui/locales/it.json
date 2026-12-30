@@ -31,6 +31,7 @@
   "empty.hint": "Quando l'agente inizierà un lavoro in più passaggi, il suo piano apparirà qui.",
   "missing": "Headway non è sul server di questa sessione",
   "missing.hint": "Installalo anche lì per vedere il piano di questa sessione.",
+  "problems": "Una parte di Headway non funziona",
   "loading": "Lettura del piano…",
   "agent.working": "Al lavoro",
   "agent.done": "Completato",

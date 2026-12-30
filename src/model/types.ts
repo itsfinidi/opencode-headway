@@ -108,4 +108,6 @@ export interface Progress {
   waits: readonly Wait[]
   /** How long the whole plan took, once done. */
   ms?: number
+  /** The parts of Headway that don't work now, each with its kind of error. */
+  problems?: readonly string[]
 }

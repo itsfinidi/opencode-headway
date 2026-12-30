@@ -144,3 +144,7 @@ test("the finished plan lights up whole and then leaves", () => {
 test("tasks that don't fit are counted at the end", () => {
   expect(detail(ready({ more: 4800 })).slice(-2)).toEqual(["", "y 4800 tareas más"])
 })
+
+test("parts of Headway that don't work are named at the end", () => {
+  expect(detail(ready({ problems: ["server.guide · Error"] })).slice(-3)).toEqual(["", "Una parte de Headway no funciona", "server.guide · Error"])
+})

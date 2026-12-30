@@ -3,11 +3,18 @@
 // src/guard.ts
 var NAME = /^[A-Za-z_$][A-Za-z0-9_$]{0,39}$/;
 var recorded = /* @__PURE__ */ new Map();
+var failing = () => [...recorded].map(([name, error]) => `${name} · ${error.split(":")[0]}`);
 function guard(name, fn, fallback) {
   try {
     const result = fn();
-    if (!isThenable(result)) return result;
-    return result.then(void 0, (error) => {
+    if (!isThenable(result)) {
+      recorded.delete(name);
+      return result;
+    }
+    return result.then((value) => {
+      recorded.delete(name);
+      return value;
+    }, (error) => {
       record(name, error);
       return fallback;
     });
@@ -19,7 +26,8 @@ function guard(name, fn, fallback) {
 function guardAsync(name, fn) {
   try {
     const result = fn();
-    if (isThenable(result)) result.then(void 0, (error) => record(name, error));
+    if (isThenable(result)) result.then(() => void recorded.delete(name), (error) => record(name, error));
+    else recorded.delete(name);
   } catch (error) {
     record(name, error);
   }
@@ -338,9 +346,9 @@ function describeRequest(action, resource) {
 var MAX_SESSIONS = 50;
 var MAX_AGENTS = 20;
 var MAX_DEPTH = 3;
-var MAX_WAIT = 60;
 var MAX_TITLE = 200;
 var MAX_NAME = 60;
+var MAX_CHILDLESS = 1e3;
 var LIST = "todowrite";
 var History = class {
   #entries = /* @__PURE__ */ new Map();
@@ -373,7 +381,10 @@ var History = class {
 function createFacts(ctx) {
   const kept = /* @__PURE__ */ new Map();
   const above = (sessionID) => [...kept].filter(([, { agents }]) => agents.has(sessionID)).map(([id]) => id);
+  const childless = /* @__PURE__ */ new Set();
+  let births = 0;
   const touch = (sessionID) => {
+    delete kept.get(sessionID)?.read;
     for (const { agents } of kept.values()) delete agents.get(sessionID)?.read;
   };
   const keep = (sessionID) => {
@@ -384,20 +395,29 @@ function createFacts(ctx) {
     return own;
   };
   async function agentsOf(sessionID, depth = 1) {
+    if (childless.has(sessionID)) return [];
+    const before = births;
     const { data } = await ctx.session.list({ parentID: sessionID, limit: MAX_AGENTS, order: "desc" });
+    if (depth > 1 && data.length === 0 && births === before) {
+      if (childless.size >= MAX_CHILDLESS) childless.clear();
+      childless.add(sessionID);
+    }
     const below = depth < MAX_DEPTH ? await Promise.all(data.map(({ id }) => agentsOf(id, depth + 1))) : [];
     const all = [...data, ...below.flat()];
     return all.sort((a, b) => Number(isRunning(b)) - Number(isRunning(a)) || b.time.created - a.time.created).slice(0, MAX_AGENTS);
+  }
+  async function refresh(known, sessionID) {
+    const read = known.read ??= known.history.load(() => ctx.session.context({ sessionID }));
+    await read.catch((error) => {
+      if (known.read === read) delete known.read;
+      throw error;
+    });
   }
   async function readAgent({ agents }, session) {
     const known = agents.get(session.id) ?? { history: new History() };
     agents.set(session.id, known);
     const { history } = known;
-    const read = known.read ??= history.load(() => ctx.session.context({ sessionID: session.id }));
-    await read.catch((error) => {
-      if (known.read === read) delete known.read;
-      throw error;
-    });
+    await refresh(known, session.id);
     const running = isRunning(session);
     const agent = { id: session.id, name: oneLine(session.agent ?? "subagent", MAX_NAME), text: oneLine(session.title ?? "", MAX_TITLE), running, runs: runsOf(history.entries(), running, session.time.created) };
     if (running && history.action) agent.action = history.action;
@@ -407,12 +427,16 @@ function createFacts(ctx) {
     const [permissions, forms] = await Promise.all([ctx.permission.list({ sessionID }), ctx.session.form.list({ sessionID })]);
     return [
       ...permissions.map(({ action, resources }) => ({ sessionID, kind: "permission", what: describeRequest(action, resources[0]) })),
-      ...forms.map(({ title }) => ({ sessionID, kind: "question", what: oneLine(title ?? "", MAX_WAIT) }))
+      ...forms.map(({ title }) => ({ sessionID, kind: "question", what: oneLine(title ?? "", MAX_NAME) }))
     ];
   }
   return {
     above,
     touch,
+    born(parentID) {
+      births++;
+      childless.delete(parentID);
+    },
     forget(sessionID) {
       kept.delete(sessionID);
       for (const { agents } of kept.values()) agents.delete(sessionID);
@@ -426,13 +450,15 @@ function createFacts(ctx) {
       await Promise.all(histories.map((history) => history.load(() => messages)));
     },
     missed() {
-      for (const { agents } of kept.values()) for (const agent of agents.values()) delete agent.read;
+      births++;
+      childless.clear();
+      for (const own of kept.values()) for (const each of [own, ...own.agents.values()]) delete each.read;
       return [...kept.keys()];
     },
     async read(sessionID) {
       if (!kept.has(sessionID)) await ctx.session.get({ sessionID });
       const own = keep(sessionID);
-      const [session, children] = await Promise.all([ctx.session.get({ sessionID }), agentsOf(sessionID), own.history.load(() => ctx.session.context({ sessionID }))]);
+      const [session, children] = await Promise.all([ctx.session.get({ sessionID }), agentsOf(sessionID), refresh(own, sessionID)]);
       const [agents, waits] = await Promise.all([
         Promise.all(children.map((child) => readAgent(own, child))),
         Promise.all([sessionID, ...children.map(({ id }) => id)].map(waitsOf))
@@ -597,13 +623,17 @@ function startWatch(ctx, handlers) {
   const controller = new AbortController();
   const { signal } = controller;
   const timers = /* @__PURE__ */ new Map();
+  const news = /* @__PURE__ */ new Set();
   const notify = (sessionID) => {
     if (signal.aborted || timers.has(sessionID)) return;
     timers.set(
       sessionID,
       setTimeout(() => {
         timers.delete(sessionID);
-        guard("server.notify", () => handlers.changed(sessionID), void 0);
+        guard("server.notify", () => {
+          if (news.delete(sessionID)) handlers.touch(sessionID);
+          handlers.changed(sessionID);
+        }, void 0);
       }, COALESCE_MS)
     );
   };
@@ -619,11 +649,13 @@ function startWatch(ctx, handlers) {
     const sessionID = text(data.sessionID) ?? text(data.form?.sessionID);
     if (sessionID === void 0) return;
     const known = handlers.above(sessionID);
-    if (location?.directory !== ctx.location.directory && known.length === 0) return;
     const parent = text(data.parentID);
-    const above = parent === void 0 ? known : [...known, parent, ...handlers.above(parent)];
     if (type === "session.revert.committed" || type === "session.deleted") handlers.forget(sessionID);
-    else if (above.length > 0) handlers.touch(sessionID);
+    else handlers.touch(sessionID);
+    if (type === "session.created" && parent !== void 0) handlers.born(parent);
+    const above = parent === void 0 ? known : [...known, parent, ...handlers.above(parent)];
+    if (location?.directory !== ctx.location.directory && known.length === 0 && (parent === void 0 || handlers.above(parent).length === 0)) return;
+    news.add(sessionID);
     if (worthKeeping(type, data)) handlers.remember(sessionID);
     for (const id of /* @__PURE__ */ new Set([sessionID, ...above])) notify(id);
   };
@@ -633,6 +665,8 @@ function startWatch(ctx, handlers) {
       try {
         for await (const event of ctx.event.subscribe({ types: TYPES, signal })) {
           if (signal.aborted) return;
+          guard("server.events", () => {
+          }, void 0);
           guard("server.event", () => take(event), void 0);
         }
       } catch (error) {
@@ -663,7 +697,9 @@ var index_default = {
     const registration = await ctx.rpc.register(Headway, {
       async snapshot(input) {
         try {
-          return { ...buildProgress(await facts.read(input.sessionID)), now: Date.now() };
+          const progress = buildProgress(await facts.read(input.sessionID));
+          const problems = failing();
+          return { ...progress, ...problems.length > 0 ? { problems } : {}, now: Date.now() };
         } catch {
           throw new Error("unavailable");
         }
@@ -672,6 +708,7 @@ var index_default = {
     const watch = startWatch(ctx, {
       changed: (sessionID) => guardAsync("server.emit", () => registration.events.emit("updated", { sessionID })),
       touch: facts.touch,
+      born: facts.born,
       forget: facts.forget,
       remember: (sessionID) => guardAsync("server.remember", () => facts.remember(sessionID)),
       missed: facts.missed,

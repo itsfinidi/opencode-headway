@@ -20,7 +20,7 @@ export function panel(ui: Ui, state: FeedState, x: Phrases, { now, calm }: Panel
   const moves = !calm && !state.stale
   const agents = progress.agents.filter((agent) => agent.status !== "done")
   if (progress.state === "none")
-    return [message(ui, x.t("empty"), x.t("empty.hint")), ...(agents.length > 0 ? [ui.col({ w: "full", gap: 2 }, agents.map((agent) => agentRow(ui, x, agent, now, moves)))] : [])]
+    return [message(ui, x.t("empty"), x.t("empty.hint")), ...(agents.length > 0 ? [ui.col({ w: "full", gap: 2 }, agents.map((agent) => agentRow(ui, x, agent, now, moves)))] : []), ...problems(ui, x, progress)]
 
   const next = progress.tasks.filter((task, index) => index !== progress.current && (task.status === "pending" || task.status === "in_progress"))
   const done = progress.tasks.filter((task) => task.status === "completed" || task.status === "cancelled")
@@ -37,8 +37,16 @@ export function panel(ui: Ui, state: FeedState, x: Phrases, { now, calm }: Panel
     list(ui, x, x.t("section.next"), next),
     list(ui, x, x.t("section.done"), done),
     progress.more ? ui.text(x.t("more", { count: progress.more }), { size: 12, color: "text-weaker" }) : null,
+    ...problems(ui, x, progress),
   ].filter((each) => each !== null)
 }
+
+/** The parts of Headway that don't work: what to say when reporting it. */
+const problems = (ui: Ui, x: Phrases, { problems = [] }: Progress): UiNode[] =>
+  problems.length === 0 ? [] : [ui.col({ w: "full", gap: 5 }, [
+    ui.text(x.t("problems"), { size: 12, weight: "semibold", color: "text-weak", wrap: true }),
+    ...problems.map((problem) => ui.text(problem, { size: 12, mono: true, color: "text-weaker", wrap: true })),
+  ])]
 
 const message = (ui: Ui, title: string, hint: string) =>
   ui.col({ w: "full", gap: 5 }, [

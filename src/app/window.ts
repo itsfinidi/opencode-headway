@@ -1,8 +1,8 @@
 // Puts Headway together in one Desktop window. `index.ts` hands it the app's `ui` and `task`; a test, stand-ins.
-import { toLocal } from "../client/clock"
+import { toLocal, withProblems } from "../client/clock"
 import { createFeed, type Answer, type FeedState, type Target } from "../client/feed"
 import { createMoments } from "../client/moments"
-import { guard, guardAsync } from "../guard"
+import { failing, guard, guardAsync } from "../guard"
 import { createPhrases } from "../phrases"
 import { Headway, type Snapshot } from "../rpc"
 import { panel } from "./panel"
@@ -137,7 +137,7 @@ const toTarget = (session: { id: string; directory: string; serverId: string } |
 function toAnswer({ ok, json, error }: { ok: boolean; json?: unknown; error?: string | undefined }): Answer {
   const body = (typeof json === "object" && json !== null ? json : {}) as { output?: unknown; type?: unknown }
   if (!ok) return { ok: false, missing: body.type === "rpc.unavailable" || (error ?? "").includes(`RPC is unavailable: ${Headway.id}`) }
-  return isSnapshot(body.output) ? { ok: true, progress: toLocal(body.output, Date.now()) } : { ok: false, missing: false }
+  return isSnapshot(body.output) ? { ok: true, progress: withProblems(toLocal(body.output, Date.now()), failing()) } : { ok: false, missing: false }
 }
 
 const isSnapshot = (value: unknown): value is Snapshot => {

@@ -20,7 +20,10 @@ const KNOWN: ReadonlySet<string> = new Set(TYPES)
 
 export interface WatchHandlers {
   changed(sessionID: string): void
+  /** Something happened in this one. */
   touch(sessionID: string): void
+  /** It has a new subagent. */
+  born(parentID: string): void
   forget(sessionID: string): void
   /** Its messages are about to be out of reach. */
   remember(sessionID: string): void
@@ -35,13 +38,20 @@ export function startWatch(ctx: ServerContext, handlers: WatchHandlers): { close
   const { signal } = controller
   const timers = new Map<string, ReturnType<typeof setTimeout>>()
 
+  /** Those with news of their own, not only of a subagent, since the last notice. */
+  const news = new Set<string>()
+
   const notify = (sessionID: string) => {
     if (signal.aborted || timers.has(sessionID)) return
     timers.set(
       sessionID,
       setTimeout(() => {
         timers.delete(sessionID)
-        guard("server.notify", () => handlers.changed(sessionID), undefined)
+        guard("server.notify", () => {
+          // Somebody may have read it between the event and what it tells of being stored.
+          if (news.delete(sessionID)) handlers.touch(sessionID)
+          handlers.changed(sessionID)
+        }, undefined)
       }, COALESCE_MS),
     )
   }
@@ -64,12 +74,15 @@ export function startWatch(ctx: ServerContext, handlers: WatchHandlers): { close
     const sessionID = text(data.sessionID) ?? text((data.form as { sessionID?: unknown } | undefined)?.sessionID)
     if (sessionID === undefined) return
     const known = handlers.above(sessionID)
-    // Each folder has its own copy of this part, and all of them hear every event.
-    if (location?.directory !== ctx.location.directory && known.length === 0) return
     const parent = text(data.parentID)
-    const above = parent === undefined ? known : [...known, parent, ...handlers.above(parent)]
+    // Whatever the folder: the session may have been read here before it moved.
     if (type === "session.revert.committed" || type === "session.deleted") handlers.forget(sessionID)
-    else if (above.length > 0) handlers.touch(sessionID)
+    else handlers.touch(sessionID)
+    if (type === "session.created" && parent !== undefined) handlers.born(parent)
+    const above = parent === undefined ? known : [...known, parent, ...handlers.above(parent)]
+    // Each folder has its own copy of this part, and all of them hear every event.
+    if (location?.directory !== ctx.location.directory && known.length === 0 && (parent === undefined || handlers.above(parent).length === 0)) return
+    news.add(sessionID)
     if (worthKeeping(type, data)) handlers.remember(sessionID)
     for (const id of new Set([sessionID, ...above])) notify(id)
   }
@@ -80,6 +93,8 @@ export function startWatch(ctx: ServerContext, handlers: WatchHandlers): { close
       try {
         for await (const event of ctx.event.subscribe({ types: TYPES, signal })) {
           if (signal.aborted) return
+          // It is heard again.
+          guard("server.events", () => {}, undefined)
           guard("server.event", () => take(event), undefined)
         }
       } catch (error) {
