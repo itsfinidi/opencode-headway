@@ -97,6 +97,78 @@ function createFeed({ snapshot, delay }) {
   };
 }
 
+// src/client/moments.ts
+var FILL = 400;
+var GLOW = 500;
+var FAREWELL = 4e3;
+var FADE = 300;
+var FRAME = 33;
+var GONE = { presence: 0 };
+function createMoments({ delay, now, onFrame }) {
+  let last;
+  let burst;
+  let ended;
+  let timer;
+  const since = (at) => {
+    const passed = at === void 0 ? Infinity : now() - at;
+    return passed < 0 ? Infinity : passed;
+  };
+  const wait = () => {
+    if (since(burst?.at) < FILL + GLOW) return FRAME;
+    const passed = since(ended);
+    return passed < FAREWELL ? Math.max(FRAME, FAREWELL - FADE - passed) : void 0;
+  };
+  const run = () => {
+    timer?.cancel();
+    timer = void 0;
+    const ms = wait();
+    if (ms === void 0) return;
+    timer = delay(ms / 1e3, () => {
+      timer = void 0;
+      onFrame();
+      run();
+    });
+  };
+  return {
+    see(state) {
+      if (state.status === "idle" || state.sessionID !== last?.sessionID) last = burst = ended = void 0;
+      if (state.status === "ready") {
+        const { sessionID, progress } = state;
+        const finished = last ? justFinished(last.progress, progress) : [];
+        if (finished.length > 0 && progress.strip) burst = { at: now(), finished, text: progress.tasks[finished.at(-1)].text };
+        if (progress.state !== "done") ended = void 0;
+        else if (last && last.progress.state !== "done") ended = now();
+        last = { sessionID, progress };
+      }
+      run();
+    },
+    look(state) {
+      if (state.status !== "ready" || !state.progress.strip) return GONE;
+      const leaving = state.progress.state === "done" ? FAREWELL - since(ended) : Infinity;
+      if (leaving <= 0) return GONE;
+      const look = { presence: Math.min(1, leaving / FADE) };
+      const passed = since(burst?.at);
+      if (burst && passed < FILL + GLOW && burst.finished.every((index) => state.progress.tasks[index]?.status === "completed")) {
+        const { finished, text } = burst;
+        look.burst = { finished, text, fill: 1 - (1 - Math.min(1, passed / FILL)) ** 2, glow: passed < FILL ? 0 : 1 - (passed - FILL) / GLOW };
+      }
+      return look;
+    },
+    close() {
+      timer?.cancel();
+      timer = last = burst = ended = void 0;
+    }
+  };
+}
+function justFinished(before, after) {
+  return after.tasks.flatMap((task2, index) => {
+    if (task2.status !== "completed") return [];
+    const same = before.tasks[index];
+    const was = same?.text === task2.text ? same : before.tasks.find((each) => each.text === task2.text);
+    return was && was.status !== "completed" ? [index] : [];
+  });
+}
+
 // src/guard.ts
 var NAME = /^[A-Za-z_$][A-Za-z0-9_$]{0,39}$/;
 var recorded = /* @__PURE__ */ new Map();
@@ -221,6 +293,7 @@ var Headway = {
 
 // src/app/parts.ts
 var MAX_SEGMENTS = 60;
+var HALO = 3;
 function mark(ui2, x, state, size, moves) {
   const base = { w: size, h: size, viewBox: [16, 16], label: x.t(`task.${state}`) };
   switch (state) {
@@ -249,19 +322,27 @@ function mark(ui2, x, state, size, moves) {
       return ui2.canvas({ ...base, shapes: [{ kind: "circle", center: [8, 8], radius: 6, stroke: "border-strong", strokeWidth: 1.4 }] });
   }
 }
-function segments(ui2, { tasks, current }, height, moves) {
+function segments(ui2, { tasks, current, state }, height, moves, burst) {
   const shown = tasks.map((task2, index) => ({ task: task2, index })).filter(({ task: task2 }) => task2.status !== "cancelled");
   if (shown.length > MAX_SEGMENTS) return null;
-  return ui2.row({ w: "full", gap: 3 }, shown.map(
-    ({ task: task2, index }) => ui2.box({
+  const radius = height / 2;
+  return ui2.row({ w: "full", gap: 3 }, shown.map(({ task: task2, index }) => {
+    const fresh = burst?.finished.includes(index) ?? false;
+    const filling = burst && fresh && burst.fill < 1;
+    const glow = burst && (fresh || state === "done") ? burst.glow : 0;
+    return ui2.box({
       key: `segment-${index}`,
       h: height,
       grow: 1,
-      radius: height / 2,
-      fill: task2.status === "completed" ? "status-success" : index === current ? "text-interactive" : "surface-3",
+      radius,
+      fill: task2.status === "completed" && !filling ? "status-success" : index === current || filling ? "text-interactive" : "surface-3",
       ...index === current && moves ? { loop: "blink:1.6:0.45" } : {}
-    })
-  ));
+    }, [
+      filling ? ui2.box({ w: `${Math.round(burst.fill * 100)}%`, h: height, radius, fill: "status-success" }) : null,
+      // A halo around it: a lighter segment would look switched off on a light theme.
+      glow > 0 ? ui2.box({ pin: { top: -HALO, right: -HALO, bottom: -HALO, left: -HALO }, radius: radius + HALO, fill: "status-success", opacity: glow * 0.4 }) : null
+    ].filter((each) => each !== null));
+  }));
 }
 var count = (ui2, x, progress) => ui2.text(x.count(progress), { size: 12, color: "text-weak", tabular: true, noWrap: true });
 function notice(ui2, x, { waits, agents }) {
@@ -358,19 +439,21 @@ function list(ui2, x, title, tasks) {
 }
 
 // src/app/strip.ts
-function strip(ui2, progress, x, { onPress, calm, stale }) {
-  if (!progress.strip) return null;
+function strip(ui2, progress, x, { onPress, calm, stale, look }) {
+  if (!progress.strip || look.presence <= 0) return null;
   const moves = !calm && !stale && (progress.state === "working" || progress.state === "waiting-agents");
-  const detail = x.detail(progress);
+  const finished = progress.state === "done" ? void 0 : look.burst?.text;
+  const detail = finished === void 0 ? x.detail(progress) : "";
   const rows = [
     ui2.row({ w: "full", gap: 10, align: "center" }, [
-      ui2.text(x.headline(progress), { size: 13, weight: "semibold", color: "text-strong", truncate: true, shrink: true, minW: 0 }),
+      finished === void 0 ? null : mark(ui2, x, "completed", 14, false),
+      ui2.text(finished === void 0 ? x.headline(progress) : oneLine(finished), { size: 13, weight: "semibold", color: "text-strong", truncate: true, shrink: true, minW: 0 }),
       // Takes the room left even when it says nothing, so the count stays at the end.
       detail ? ui2.text(detail, { size: 12, color: "text-weaker", truncate: true, grow: 1, shrink: true, minW: 0 }) : ui2.box({ grow: 1 }),
       notice(ui2, x, progress),
       count(ui2, x, progress)
     ].filter((each) => each !== null)),
-    segments(ui2, progress, 4, moves)
+    segments(ui2, progress, 4, moves, calm ? void 0 : look.burst)
   ];
   return ui2.col({
     w: "full",
@@ -384,7 +467,8 @@ function strip(ui2, progress, x, { onPress, calm, stale }) {
     role: "button",
     focusable: true,
     label: x.t("strip.label"),
-    onPress
+    onPress,
+    opacity: calm ? 1 : look.presence
   }, rows.filter((each) => each !== null));
 }
 
@@ -400,6 +484,7 @@ function start(ctx, ui2, task2) {
   const i18n = ctx.GetService("I18n");
   const phrases = createPhrases((key, args) => i18n.T(key, args));
   const redraw = ctx.CreateSignal();
+  const beat = ctx.CreateSignal();
   let closed = false;
   const delay = (seconds, fn) => {
     const timer = task2.delay(seconds, () => guard("timer", fn, void 0));
@@ -412,7 +497,11 @@ function start(ctx, ui2, task2) {
       return toAnswer(response);
     }
   });
-  feed.onChange(() => redraw.Fire());
+  const moments = createMoments({ delay, now: () => Date.now(), onFrame: () => beat.Fire() });
+  feed.onChange(() => {
+    guard("moments", () => moments.see(feed.state()), void 0);
+    redraw.Fire();
+  });
   const follow = () => guard("session", () => feed.open(toTarget(sessions.Routed())), void 0);
   sessions.RoutedChanged.Connect(follow);
   sessions.Changed.Connect(follow);
@@ -426,6 +515,7 @@ function start(ctx, ui2, task2) {
   ctx.Disposing.Connect(() => {
     closed = true;
     feed.close();
+    moments.close();
   });
   const stateFor = (sessionID) => {
     const state = feed.state();
@@ -452,8 +542,8 @@ function start(ctx, ui2, task2) {
         const state = stateFor(props.sessionId);
         if (state.status !== "ready" || !state.progress.strip) return null;
         const calm = view.reducedMotion;
-        return view.Memo("strip", `${state.sessionID}:${redraw.Version()}:${calm}`, () => {
-          const drawn = strip(ui2, state.progress, phrases, { onPress: toggle, calm, stale: state.stale });
+        return view.Memo("strip", `${state.sessionID}:${redraw.Version()}:${beat.Version()}:${calm}`, () => {
+          const drawn = strip(ui2, state.progress, phrases, { onPress: toggle, calm, stale: state.stale, look: moments.look(state) });
           return drawn && ui2.col({ w: "full", pb: 6 }, [drawn]);
         });
       }, null)

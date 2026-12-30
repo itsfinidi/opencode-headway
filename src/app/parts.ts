@@ -1,4 +1,5 @@
 // The pieces the strip and the panel share. Sizes and colours are the approved design's.
+import type { Burst } from "../client/moments"
 import type { Agent, Progress, Task } from "../model/types"
 import { oneLine } from "../model/text"
 import type { Phrases } from "../phrases"
@@ -6,6 +7,8 @@ import type { Ui } from "./ui"
 
 /** More tasks than this don't fit as segments: the count says it all. */
 const MAX_SEGMENTS = 60
+/** How far a segment shines, in points. */
+const HALO = 3
 
 export type Mark = Task["status"] | "waiting"
 
@@ -39,20 +42,31 @@ export function mark(ui: Ui, x: Phrases, state: Mark, size: number, moves: boole
   }
 }
 
-/** One segment per task, cancelled ones left out. Nothing when there are too many to tell apart. */
-export function segments(ui: Ui, { tasks, current }: Progress, height: number, moves: boolean): UiNode | null {
+/**
+ * One segment per task, cancelled ones left out. Nothing when there are too many to tell apart.
+ * With `burst`, those just finished fill from the left and then glow; the finished plan glows whole.
+ */
+export function segments(ui: Ui, { tasks, current, state }: Progress, height: number, moves: boolean, burst?: Burst): UiNode | null {
   const shown = tasks.map((task, index) => ({ task, index })).filter(({ task }) => task.status !== "cancelled")
   if (shown.length > MAX_SEGMENTS) return null
-  return ui.row({ w: "full", gap: 3 }, shown.map(({ task, index }) =>
-    ui.box({
+  const radius = height / 2
+  return ui.row({ w: "full", gap: 3 }, shown.map(({ task, index }) => {
+    const fresh = burst?.finished.includes(index) ?? false
+    const filling = burst && fresh && burst.fill < 1
+    const glow = burst && (fresh || state === "done") ? burst.glow : 0
+    return ui.box({
       key: `segment-${index}`,
       h: height,
       grow: 1,
-      radius: height / 2,
-      fill: task.status === "completed" ? "status-success" : index === current ? "text-interactive" : "surface-3",
+      radius,
+      fill: task.status === "completed" && !filling ? "status-success" : index === current || filling ? "text-interactive" : "surface-3",
       ...(index === current && moves ? { loop: "blink:1.6:0.45" } : {}),
-    }),
-  ))
+    }, [
+      filling ? ui.box({ w: `${Math.round(burst.fill * 100)}%`, h: height, radius, fill: "status-success" }) : null,
+      // A halo around it: a lighter segment would look switched off on a light theme.
+      glow > 0 ? ui.box({ pin: { top: -HALO, right: -HALO, bottom: -HALO, left: -HALO }, radius: radius + HALO, fill: "status-success", opacity: glow * 0.4 }) : null,
+    ].filter((each) => each !== null))
+  }))
 }
 
 export const count = (ui: Ui, x: Phrases, progress: Progress) => ui.text(x.count(progress), { size: 12, color: "text-weak", tabular: true, noWrap: true })

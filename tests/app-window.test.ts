@@ -1,4 +1,4 @@
-import { expect, test } from "vitest"
+import { expect, test, vi } from "vitest"
 import { startWindow } from "../src/app/window"
 import { createT } from "../src/locale"
 import { agent, progress } from "./fixtures/progress"
@@ -125,6 +125,34 @@ test("the clock runs only while the panel is on screen and a subagent works", as
   w.ticks.shift()!()
   expect(w.version()).toBe(before + 1)
   w.disposing.emit("quit")
+})
+
+test("a task that finishes on screen moves only the strip, and the finished plan leaves it", async () => {
+  let now = progress()
+  const w = world({ answer: async () => ({ ok: true, json: { output: now } }) })
+  const update = async (state: typeof now) => {
+    now = state
+    w.events.emit({ type: "rpc.headway.updated", data: { sessionID: "a" } })
+    await w.settle()
+  }
+  await w.settle()
+  expect(w.ticks).toHaveLength(0)
+  const finish = (count: number) => now.tasks.map((task, i) => (i < count ? { ...task, status: "completed" as const } : task))
+  await update(progress({ tasks: finish(5), done: 5, current: 5 }))
+  expect(texts(w.strip())).toEqual(["Escribir y pasar las pruebas", "5 de 6"])
+  expect(w.ticks).toHaveLength(1)
+  await update(progress({ state: "done", tasks: finish(6), done: 6 }))
+  expect(texts(w.strip())[0]).toBe("Plan terminado")
+  expect(w.ticks).toHaveLength(1)
+  const clock = vi.spyOn(Date, "now").mockReturnValue(Date.now() + 5000)
+  try {
+    expect(w.strip()).toBeNull()
+    expect(texts(w.panel())).toContain("Plan terminado")
+    w.ticks.shift()!()
+    expect(w.ticks).toHaveLength(0)
+  } finally {
+    clock.mockRestore()
+  }
 })
 
 test("a part that can't be added doesn't stop the others", () => {

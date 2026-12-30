@@ -4,6 +4,7 @@ import { Plugin } from "@opencode/plugin/tui"
 import { createEffect, createMemo, createRoot, createSignal, Show, untrack } from "solid-js"
 import { toLocal } from "../client/clock"
 import { createFeed, type Answer, type FeedState } from "../client/feed"
+import { createMoments } from "../client/moments"
 import { guard, guardAsync } from "../guard"
 import { createT, languageFrom } from "../locale"
 import { createPhrases } from "../phrases"
@@ -21,7 +22,12 @@ export default Plugin.define({
 function setup(context: Plugin.Context): () => void {
   const phrases = createPhrases(createT(languageFrom(process.env)))
   const rpc = context.client.rpc(Headway)
+  const delay = (seconds: number, fn: () => void) => {
+    const timer = setTimeout(() => guard("tui.timer", fn, undefined), seconds * 1000)
+    return { cancel: () => clearTimeout(timer) }
+  }
   const feed = createFeed({
+    delay,
     async snapshot({ sessionID, directory }): Promise<Answer> {
       try {
         // What the server part gives is a `Snapshot`; the contract only says it is an object.
@@ -31,13 +37,19 @@ function setup(context: Plugin.Context): () => void {
         return toFailure(error)
       }
     },
-    delay(seconds, fn) {
-      const timer = setTimeout(() => guard("tui.timer", fn, undefined), seconds * 1000)
-      return { cancel: () => clearTimeout(timer) }
-    },
   })
   const [state, setState] = createSignal<FeedState>(feed.state(), { equals: false })
-  const cleanups = [() => feed.close(), feed.onChange(() => void setState(feed.state()))]
+  /** Goes up while the strip moves. */
+  const [beat, setBeat] = createSignal(0)
+  const moments = createMoments({ delay, now: () => Date.now(), onFrame: () => void setBeat((n) => n + 1) })
+  const cleanups = [
+    () => feed.close(),
+    () => moments.close(),
+    feed.onChange(() => {
+      guard("tui.moments", () => moments.see(feed.state()), undefined)
+      setState(feed.state())
+    }),
+  ]
 
   // The routed session is followed even with the sidebar hidden: the strip needs it.
   createRoot((dispose) => {
@@ -59,6 +71,10 @@ function setup(context: Plugin.Context): () => void {
     const now = state()
     return now.status !== "idle" && now.sessionID === sessionID ? now : { status: "loading", sessionID }
   }
+  const lookFor = (sessionID: string) => {
+    beat()
+    return moments.look(stateFor(sessionID))
+  }
   const toggle = () =>
     guardAsync("tui.panel", () => {
       if (context.ui.panel.current()?.name === PANEL) context.ui.panel.close()
@@ -66,7 +82,7 @@ function setup(context: Plugin.Context): () => void {
     })
 
   guard("tui.strip", () => {
-    context.ui.slot({ append: "session.composer.top", render: (input) => <Strip context={context} phrases={phrases} state={() => stateFor(input.sessionID)} onPress={toggle} /> })
+    context.ui.slot({ append: "session.composer.top", render: (input) => <Strip context={context} phrases={phrases} state={() => stateFor(input.sessionID)} look={() => lookFor(input.sessionID)} onPress={toggle} /> })
   }, undefined)
   guard("tui.sidebar", () => {
     context.ui.slot({ append: "sidebar.content", render: (input) => <Detail context={context} phrases={phrases} state={() => stateFor(input.sessionID)} /> })

@@ -2,6 +2,7 @@
 import type { Plugin } from "@opencode/plugin/tui"
 import { createEffect, createSignal, onCleanup, Show } from "solid-js"
 import type { FeedState } from "../client/feed"
+import type { Look } from "../client/moments"
 import { guard } from "../guard"
 import type { Phrases } from "../phrases"
 import { Lines } from "./draw"
@@ -14,15 +15,15 @@ export interface ViewProps {
   state: () => FeedState
 }
 
-export function Strip(props: ViewProps & { onPress: () => void }) {
+export function Strip(props: ViewProps & { look: () => Look; onPress: () => void }) {
   const progress = () => {
     const state = props.state()
-    return state.status === "ready" && state.progress.strip ? state.progress : undefined
+    return state.status === "ready" && state.progress.strip && props.look().presence > 0 ? state.progress : undefined
   }
   return (
     <Show when={progress() !== undefined}>
       <box flexShrink={0} paddingLeft={2} paddingRight={2} paddingBottom={1}>
-        <Lines context={props.context} onPress={props.onPress} draw={(width) => (progress() ? stripLines(progress()!, props.phrases, width) : [])} />
+        <Lines context={props.context} onPress={props.onPress} draw={(width) => (progress() ? stripLines(progress()!, props.phrases, width, props.look()) : [])} />
       </box>
     </Show>
   )

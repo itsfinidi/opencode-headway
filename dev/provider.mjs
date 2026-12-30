@@ -22,6 +22,7 @@ export const SCRIPTS = {
   agents: [list(D, N, P), child("sleeper", "Mirar qué librerías sirven")],
   sleeper: [["shell", { command: "npm run child", description: "x" }]],
   empty: [["todowrite", { todos: [] }]],
+  effects: [list(N, P, P), test, list(D, N, P), test, list(D, D, D), HOLD],
   away: [list(N, P), test, list(D, D)],
   nested: [list(N, P), child("middle", "Mirar cómo se entra")],
   middle: [child("asker", "Leer los ajustes")],
@@ -76,7 +77,10 @@ export async function startProvider(port) {
       return response.end(JSON.stringify({ error: { message: "made-up failure", type: "invalid_request_error" } }))
     }
     if (step?.hold) await new Promise((resolve) => held.push(resolve))
-    const call = Array.isArray(step) ? { index: 0, id: `call_${++id}`, type: "function", function: { name: step[0], arguments: JSON.stringify(step[1]) } } : undefined
+    // Headway's own list has its tasks under another name than OpenCode's.
+    const field = Object.keys(body.tools?.find((each) => each.function.name === "todowrite")?.function.parameters?.properties ?? { todos: 1 })[0]
+    const args = step?.[1]?.todos ? { [field]: step[1].todos } : step?.[1]
+    const call = Array.isArray(step) ? { index: 0, id: `call_${++id}`, type: "function", function: { name: step[0], arguments: JSON.stringify(args) } } : undefined
     response.writeHead(200, { "content-type": "text/event-stream" })
     const send = (delta, finish) => response.write(`data: ${JSON.stringify({ id: "x", object: "chat.completion.chunk", created: 1, model: "echo", choices: [{ index: 0, delta, finish_reason: finish }], usage: { prompt_tokens: 1, completion_tokens: 1, total_tokens: 2 } })}\n\n`)
     send({ role: "assistant", content: shown ? shown.said : call ? "Sigo con el plan." : (summary(body) ?? "Listo."), ...(call ? { tool_calls: [call] } : {}) }, null)

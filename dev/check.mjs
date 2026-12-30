@@ -25,6 +25,10 @@ const CHECKS = {
     if (!(await desk.panelOpen())) await desk.pressStrip()
     await until("Desktop's panel opens", desk.panel, has(TASKS[0], "Después", TASKS[5]))
     await until("the sidebar has the detail", term.side, has(`● ${TASKS[0]}`, "Ejecutando npm test", "Después 5"))
+    // One plan, said once in each app: OpenCode draws nothing of its own from it.
+    const twice = await desk.outside(TASKS[0])
+    if (twice.length > 0) throw new Error(`OpenCode shows the task too: ${twice}`)
+    if ((await term.side()).some((line) => /Todo/.test(line))) throw new Error("the terminal has a second list")
     await shot("working")
     gate("test")
     await both(TASKS[1], "1 de 6", "1 subagente")
@@ -47,9 +51,39 @@ const CHECKS = {
     await both("Plan terminado", "6 de 6")
     await until("the panel has the total time", desk.panel, has(/^6 tareas en \d+:\d\d$/))
     await shot("done")
-    await say(id, "simple")
-    await until("the finished plan leaves the strip", desk.strip, (texts) => texts.length === 0)
-    await until("and the terminal's", term.left, (lines) => !lines.some((line) => line.includes("Plan terminado")))
+    await until("the finished plan leaves the strip by itself", desk.strip, (texts) => texts.length === 0, 6)
+    await until("and the terminal's", term.left, (lines) => !lines.some((line) => line.includes("Plan terminado")), 2)
+    await until("it is still in the panel", desk.panel, has("Plan terminado"))
+    await until("and in the sidebar", term.side, has(/Plan terminado/))
+    await shot("left")
+  },
+  /** Pictures of a task finishing and of the plan leaving, one after another: effect-*.png. */
+  async effects({ desk, term, open, say, gate, both }) {
+    await say(await open("effects"), "effects")
+    await both(TASKS[0], "0 de 3")
+    const film = async (name, test, ms) => {
+      const seen = []
+      const start = Date.now()
+      gate("test")
+      for (let i = 0; Date.now() - start < ms; i++) {
+        const [texts, lines] = await Promise.all([desk.strip(), term.left()])
+        seen.push({ at: Date.now() - start, desk: texts[0] ?? "", term: lines.find((line) => test.test(line)) ?? "" })
+        await Promise.all([desk.shot(`-effect-${name}-${String(i).padStart(2, "0")}`), term.shot(`-effect-${name}-${String(i).padStart(2, "0")}`)])
+      }
+      return seen
+    }
+    const one = await film("task", /de 3/, 2500)
+    console.log(one.map((each) => `     ${each.at} ms · ${each.desk} · ${each.term.replace(/ +/g, " ")}`).join("\n"))
+    if (!one.some((each) => each.desk === TASKS[0]) || !one.some((each) => each.term.startsWith(`✓ ${TASKS[0]}`))) throw new Error("the finished task was not named")
+    if (one.at(-1).desk !== TASKS[1] || !one.at(-1).term.startsWith(TASKS[1])) throw new Error("the next task did not take its place")
+    await desk.open("dark")
+    await sleep(800)
+    const end = await film("end", /de 3/, 6000)
+    console.log(end.map((each) => `     ${each.at} ms · ${each.desk} · ${each.term.replace(/ +/g, " ")}`).join("\n"))
+    const last = (part) => end.findLast((each) => each[part].startsWith("Plan terminado"))?.at
+    const first = (part) => end.find((each) => each[part].startsWith("Plan terminado"))?.at
+    await desk.open("light")
+    for (const part of ["desk", "term"]) if (!(last(part) - first(part) > 2800 && last(part) - first(part) < 4600) || end.at(-1)[part] !== "") throw new Error(`${part}: the finished plan stayed from ${first(part)} to ${last(part)} ms`)
   },
   async open({ desk, term, open, say, gate, both, shot }) {
     const id = await open("open")
@@ -104,7 +138,7 @@ const CHECKS = {
     gate("child")
   },
   /** The plan ends and the conversation is compacted while another session is on screen. */
-  async away({ open, say, gate, api, both }) {
+  async away({ desk, term, open, say, gate, api, both }) {
     const id = await open("away")
     await say(id, "away")
     await both(TASKS[0], "0 de 2")
@@ -114,7 +148,10 @@ const CHECKS = {
     await api.post(`/api/session/${id}/compact`)
     await api.post(`/api/experimental/session/${id}/wait`)
     await open("away")
-    await both("Plan terminado", "2 de 2")
+    if (!(await desk.panelOpen())) await desk.slash("/headway")
+    await until("the panel has the finished plan", desk.panel, has("Plan terminado"))
+    await until("and the sidebar", term.side, has(/Plan terminado/))
+    if ((await desk.strip()).length > 0) throw new Error("a plan finished before has a strip")
   },
   /** A subagent's own subagent asks for permission. */
   async nested({ open, say, both, allow }) {
@@ -201,14 +238,21 @@ const SETTINGS = {
       await term.close()
     }
   },
-  async repeated({ profile, term, ids, config }) {
-    await term.open(ids.fail)
+  /** With OpenCode's own list turned on there are two again, and the terminal's can be hidden. */
+  async repeated({ term, pkg, config, create, say, api }) {
+    const plugins = [pkg, "opencode.tool.todo"]
+    await config({ plugins })
+    const id = await create("repeated")
+    await say(id, "fail")
+    await api.post(`/api/experimental/session/${id}/wait`)
+    await term.open(id)
     await until("OpenCode's own list is there", term.side, has(/Todo/))
-    await config({ cli: { plugins: ["-opencode.sidebar.todo"] } })
-    await term.open(ids.fail)
+    await config({ plugins, cli: { plugins: ["-opencode.sidebar.todo"] } })
+    await term.open(id)
     await until("Headway's is there", term.side, has(/1\/3$/))
     if ((await term.side()).some((line) => /Todo/.test(line))) throw new Error("the list of OpenCode is still there")
     await term.shot("-no-repeat")
+    await config({})
   },
   async crash({ profile, desk, ids, say }) {
     await desk.open(ids.empty)

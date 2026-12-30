@@ -121,3 +121,22 @@ test("without a plan, without Headway and while reading", () => {
   expect(detail({ status: "loading", sessionID: "a" })).toEqual(["Leyendo el plan…"])
   expect(detail({ status: "idle" })).toEqual([])
 })
+
+test("a task that has just finished says so while its segment fills and glows, always as wide", () => {
+  const lines = (fill: number, glow = 0) => stripLines(progress(), es, 80, { presence: 1, burst: { finished: [3], text: "Añadir el\nbotón", fill, glow } })
+  expect(plain(lines(0))[0]).toMatch(/^✓ Añadir el botón +4 de 6$/)
+  for (const at of [lines(0), lines(0.5), lines(1), lines(1, 1)]) expect(plain(at).map(columns)).toEqual([80, 80])
+  // The fourth of six, 12 columns: from the accent to the green, then lit.
+  const tones = (at: Span[][]) => at[1]!.filter((span) => span.text.trim() !== "").map((span) => `${span.tone} ${span.text.length}`)
+  expect(tones(lines(0.5))).toEqual(["success 13", "success 13", "success 13", "success 6", "accent 6", "accent 12", "muted 12"])
+  expect(tones(lines(1, 0.8))).toEqual(["success 13", "success 13", "success 13", "strong 12", "accent 12", "muted 12"])
+  expect(tones(lines(1, 0.2))).toEqual(["success 13", "success 13", "success 13", "success 12", "accent 12", "muted 12"])
+})
+
+test("the finished plan lights up whole and then leaves", () => {
+  const done = progress({ state: "done", tasks: progress().tasks.map((task) => ({ ...task, status: "completed" as const })), done: 6 })
+  const lit = stripLines(done, es, 80, { presence: 1, burst: { finished: [5], text: "Actualizar la guía", fill: 1, glow: 1 } })
+  expect(plain(lit)[0]).toMatch(/^Plan terminado /)
+  expect(new Set(lit[1]!.filter((span) => span.text.trim() !== "").map((span) => span.tone))).toEqual(new Set(["strong"]))
+  expect(stripLines(done, es, 80, { presence: 0 })).toEqual([])
+})

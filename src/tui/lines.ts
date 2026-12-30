@@ -1,5 +1,6 @@
 // What the terminal draws, as lines of coloured text that never go past the width they are given.
 import type { FeedState } from "../client/feed"
+import type { Burst, Look } from "../client/moments"
 import { oneLine } from "../model/text"
 import type { Agent, Progress, Task } from "../model/types"
 import type { Phrases } from "../phrases"
@@ -77,35 +78,40 @@ function spread(left: readonly Span[], right: readonly Span[], room: number): Sp
   return [...kept, span(" ".repeat(room - end - width(kept)), "muted"), ...right]
 }
 
-/** One segment per task, together as wide as `room`. None when they don't fit. */
-function segments({ tasks, current }: Progress, room: number): Span[] {
+/** One segment per task, together as wide as `room`. None when they don't fit. `burst`: those just finished fill and light up. */
+function segments({ tasks, current, state }: Progress, room: number, burst?: Burst): Span[] {
   const shown = tasks.map((task, index) => ({ task, index })).filter(({ task }) => task.status !== "cancelled")
   const free = room - (shown.length - 1)
   if (shown.length === 0 || free < shown.length) return []
   return shown.flatMap(({ task, index }, place) => {
     const size = Math.floor(free / shown.length) + (place < free % shown.length ? 1 : 0)
+    const fresh = burst?.finished.includes(index) ?? false
+    const full = burst && fresh ? Math.round(size * burst.fill) : size
+    const lit = burst !== undefined && burst.glow > 0.5 && (fresh || state === "done")
     const own =
-      task.status === "completed" ? span("━".repeat(size), "success")
-      : index === current ? span("━".repeat(size), "accent")
-      : span("─".repeat(size), "muted")
-    return place === 0 ? [own] : [span(" ", "muted"), own]
+      task.status === "completed" ? [span("━".repeat(full), lit ? "strong" : "success"), span("━".repeat(size - full), "accent")].filter((each) => each.text !== "")
+      : index === current ? [span("━".repeat(size), "accent")]
+      : [span("─".repeat(size), "muted")]
+    return place === 0 ? own : [span(" ", "muted"), ...own]
   })
 }
 
 const alive = ({ agents }: Progress) => agents.filter((agent) => agent.status !== "done")
 
-export function stripLines(progress: Progress, x: Phrases, room: number): Span[][] {
-  if (!progress.strip || room < 1) return []
+export function stripLines(progress: Progress, x: Phrases, room: number, look: Look = { presence: 1 }): Span[][] {
+  if (!progress.strip || look.presence <= 0 || room < 1) return []
   const short = room < NARROW
   const detail = x.detail(progress)
-  const left = [span(x.headline(progress), "strong", { bold: true }), ...(detail ? [span(progress.state === "done" ? " " : " · ", "muted"), span(oneLine(detail), "muted")] : [])]
+  // The finished plan has a headline of its own.
+  const finished = progress.state === "done" ? undefined : look.burst?.text
+  const left = finished !== undefined ? [span("✓ ", "success"), span(oneLine(finished), "strong", { bold: true })] : [span(x.headline(progress), "strong", { bold: true }), ...(detail ? [span(progress.state === "done" ? " " : " · ", "muted"), span(oneLine(detail), "muted")] : [])]
   const right: Span[] = []
   const waits = progress.waits.length
   const agents = alive(progress).length
   if (waits > 0) right.push(span(`⚠ ${short ? waits : x.waits(waits)}`, "warning"), span(short ? "  " : "    ", "muted"))
   else if (agents > 0 && !short) right.push(span(x.agents(agents), "muted"), span("    ", "muted"))
   right.push(span(x.count(progress, short), "text"))
-  const bar = segments(progress, room)
+  const bar = segments(progress, room, look.burst)
   return [spread(left, right, room), ...(bar.length > 0 ? [bar] : [])]
 }
 
