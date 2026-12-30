@@ -26,7 +26,7 @@ the terminal. Use `npm run build:plugin` to rebuild without tests. A script name
 | --- | --- | --- |
 | `src/model` | The plan, its times and its state, worked out from the messages. Pure functions | Nothing: no app, no `@opencode/*`, no clock |
 | `src/server` | The part in the server: reads OpenCode, says when something changed, answers the apps and helps the agent keep a plan | `model`, `src/rpc.ts`, `src/guard.ts` |
-| `src/client` | The progress of the open session, kept current, with retries | `model`'s types; never an app |
+| `src/client` | The progress of the open session, kept current, with retries, and what the strip does for a moment when a task or the plan is finished | `model`'s types; never an app |
 | `src/app` | Everything that uses OpenCode Desktop's plugin API | `client`, `model`, the shared files below; never `src/tui` |
 | `src/tui` | Everything that uses the terminal's plugin API and OpenTUI | `client`, `model`, the shared files below; never `src/app` |
 | `src/phrases.ts`, `src/locale.ts`, `src/i18n.ts` | What both apps write, the terminal's language and every text, in nine languages | `model`'s types |
@@ -41,6 +41,8 @@ Rules the code must keep:
 - Nothing may throw or reject into OpenCode. Every callback it calls goes
   through `guard` or `guardAsync`: a part that fails hides, and OpenCode goes on.
 - OpenCode Desktop is asked for `server-rpc` only.
+- The list Headway adds keeps its tasks under `tasks`, not `todos` as OpenCode's
+  own does: from `todos` OpenCode draws a second bar. Both are read.
 - When OpenCode's own `todowrite` is on, it is used. `guide: false` turns off
   everything Headway adds to the agent.
 
