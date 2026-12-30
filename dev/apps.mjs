@@ -179,8 +179,8 @@ export async function withApps({ lang, shots, titles, monitor }, body) {
     await writeConfig(profile, { plugins: [pkg] })
     await profile.exec(CLI, ["service", "start"], { timeout: 60_000 })
     const api = server(profile)
-    const config = async ({ plugins = [pkg], cli }) => {
-      await writeConfig(profile, { plugins })
+    const config = async ({ plugins = [pkg], cli, experimental }) => {
+      await writeConfig(profile, { plugins, ...(experimental ? { experimental } : {}) })
       const file = join(profile.env.XDG_CONFIG_HOME, "opencode/cli.json")
       if (cli) writeFileSync(file, JSON.stringify(cli))
       else rmSync(file, { force: true })

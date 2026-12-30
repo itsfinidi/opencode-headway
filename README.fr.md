@@ -63,7 +63,7 @@ Une autorisation ou une question reste signalée jusqu’à votre réponse, mêm
 <img width="400" alt="Le bandeau avec le plan terminé : la durée, 6 sur 6 et six segments verts" src="docs/screenshots/fr/done.png">
 
 **Comment cela s’est terminé**<br>
-Terminé et en combien de temps, en pause ou arrêté par une erreur.
+Terminé et en combien de temps, avant que le bandeau disparaisse ; en pause ou arrêté par une erreur.
 
 </td>
 </tr>
@@ -134,7 +134,7 @@ Pour désinstaller, écrivez `remove` au lieu de `update` ; pour une copie local
 
 #### Le bandeau
 
-Il apparaît quand la session a un plan. Il montre la tâche en cours et, à côté, ce que fait l’agent : la commande qu’il exécute, le fichier qu’il lit ou modifie, ce qu’il recherche. Quand quelque chose vous attend, il le dit en ambre, et il compte les sous-agents au travail. Il y a un segment par tâche : vert quand elle est faite, bleu pour celle en cours et gris pour les autres ; un plan avec trop de tâches pour les distinguer ne montre que le compte. Si l’agent s’arrête en chemin, vous lisez **En pause**, ou **Arrêté par une erreur** si c’en est la raison. Quand vous demandez autre chose, un plan terminé quitte le bandeau, et un plan inachevé y reste comme **Plan précédent** pendant que l’agent travaille, jusqu’à ce qu’il le reprenne ou en écrive un autre.
+Il apparaît quand la session a un plan. Il montre la tâche en cours et, à côté, ce que fait l’agent : la commande qu’il exécute, le fichier qu’il lit ou modifie, ce qu’il recherche. Quand quelque chose vous attend, il le dit en ambre, et il compte les sous-agents au travail. Il y a un segment par tâche : vert quand elle est faite, bleu pour celle en cours et gris pour les autres ; un plan avec trop de tâches pour les distinguer ne montre que le compte. Si l’agent s’arrête en chemin, vous lisez **En pause**, ou **Arrêté par une erreur** si c’en est la raison. Quand une tâche est terminée, son segment se remplit et brille pendant que le bandeau la nomme un instant ; avec les animations réduites dans OpenCode Desktop, rien ne bouge. Quelques secondes après la dernière, le bandeau disparaît, et le plan terminé reste dans le panneau latéral. Quand vous demandez autre chose, un plan inachevé reste comme **Plan précédent** pendant que l’agent travaille, jusqu’à ce qu’il le reprenne ou en écrive un autre.
 
 #### Le plan entier
 
@@ -167,7 +167,7 @@ C’est l’agent qui décide : il peut parfois se passer de plan ou terminer de
 <details>
 <summary><strong>Deux listes à la fois</strong></summary>
 
-OpenCode montre la même liste à sa façon. Dans le terminal, vous pouvez masquer la sienne dans la barre latérale, dans `~/.config/opencode/cli.json` :
+Headway évite qu’OpenCode répète le plan : vous voyez une seule barre. Si vous avez activé la liste `todowrite` d’OpenCode, OpenCode la montre aussi. Dans le terminal, vous pouvez la masquer dans la barre latérale, dans `~/.config/opencode/cli.json` :
 
 ```json
 {
@@ -175,7 +175,7 @@ OpenCode montre la même liste à sa façon. Dans le terminal, vous pouvez masqu
 }
 ```
 
-Dans OpenCode Desktop, sa petite étiquette avec la tâche en cours reste affichée pendant que l’agent travaille : un plugin ne peut pas la retirer.
+Dans OpenCode Desktop, sa petite étiquette avec la tâche en cours disparaît si vous désactivez cette liste : Headway ajoute alors la sienne. Dans le terminal, une étape où la liste de Headway est mise à jour indique « Cleared todos » quand vous l’ouvrez : le plan est toujours là.
 
 </details>
 

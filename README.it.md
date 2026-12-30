@@ -63,7 +63,7 @@ Un’autorizzazione o una domanda resta segnalata finché non rispondi, anche se
 <img width="400" alt="La striscia con il piano completato: la durata, 6 di 6 e sei segmenti verdi" src="docs/screenshots/it/done.png">
 
 **Com’è andata**<br>
-Completato e in quanto tempo, in pausa o fermato da un errore.
+Completato e in quanto tempo, prima che la striscia se ne vada; in pausa o fermato da un errore.
 
 </td>
 </tr>
@@ -134,7 +134,7 @@ Per disinstallare, scrivi `remove` al posto di `update`; per una copia locale, t
 
 #### La striscia
 
-Appare quando la sessione ha un piano. Mostra l’attività in corso e, accanto, che cosa fa l’agente: il comando che esegue, il file che legge o modifica, ciò che cerca. Quando qualcosa ti aspetta lo dice in ambra, e conta i subagenti al lavoro. C’è un segmento per attività: verde se è fatta, blu per quella in corso e grigio per le altre; un piano con troppe attività per distinguerle mostra solo il conteggio. Se l’agente si ferma a metà leggi **In pausa**, o **Fermato da un errore** se il motivo è quello. Quando chiedi altro, un piano completato lascia la striscia, e uno incompleto resta come **Piano precedente** mentre l’agente lavora, finché non lo riprende o ne scrive un altro.
+Appare quando la sessione ha un piano. Mostra l’attività in corso e, accanto, che cosa fa l’agente: il comando che esegue, il file che legge o modifica, ciò che cerca. Quando qualcosa ti aspetta lo dice in ambra, e conta i subagenti al lavoro. C’è un segmento per attività: verde se è fatta, blu per quella in corso e grigio per le altre; un piano con troppe attività per distinguerle mostra solo il conteggio. Se l’agente si ferma a metà leggi **In pausa**, o **Fermato da un errore** se il motivo è quello. Quando un’attività è finita, il suo segmento si riempie e brilla mentre la striscia la nomina per un momento; con il movimento ridotto in OpenCode Desktop, non si muove nulla. Qualche secondo dopo l’ultima, la striscia se ne va, e il piano completato resta nel pannello laterale. Quando chiedi altro, un piano incompleto resta come **Piano precedente** mentre l’agente lavora, finché non lo riprende o ne scrive un altro.
 
 #### Il piano intero
 
@@ -167,7 +167,7 @@ Decide l’agente, quindi ogni tanto può saltare il piano o chiudere due attivi
 <details>
 <summary><strong>Due elenchi insieme</strong></summary>
 
-OpenCode mostra lo stesso elenco a modo suo. Nel terminale puoi nascondere il suo nella barra laterale, in `~/.config/opencode/cli.json`:
+Headway evita che OpenCode ripeta il piano, quindi vedi una sola barra. Se hai attivato il `todowrite` di OpenCode, OpenCode mostra anche quell’elenco. Nel terminale puoi nasconderlo dalla barra laterale, in `~/.config/opencode/cli.json`:
 
 ```json
 {
@@ -175,7 +175,7 @@ OpenCode mostra lo stesso elenco a modo suo. Nel terminale puoi nascondere il su
 }
 ```
 
-In OpenCode Desktop, la sua piccola etichetta con l’attività in corso resta mentre l’agente lavora: un plugin non può toglierla.
+In OpenCode Desktop, la sua piccola etichetta con l’attività in corso scompare se disattivi quell’elenco: Headway aggiunge allora il proprio. Nel terminale, un passaggio in cui l’elenco di Headway viene aggiornato dice “Cleared todos” quando lo apri: il piano c’è ancora.
 
 </details>
 

@@ -239,15 +239,15 @@ const SETTINGS = {
     }
   },
   /** With OpenCode's own list turned on there are two again, and the terminal's can be hidden. */
-  async repeated({ term, pkg, config, create, say, api }) {
-    const plugins = [pkg, "opencode.tool.todo"]
-    await config({ plugins })
+  async repeated({ term, config, create, say, api }) {
+    const experimental = { todo: true }
+    await config({ experimental })
     const id = await create("repeated")
     await say(id, "fail")
     await api.post(`/api/experimental/session/${id}/wait`)
     await term.open(id)
     await until("OpenCode's own list is there", term.side, has(/Todo/))
-    await config({ plugins, cli: { plugins: ["-opencode.sidebar.todo"] } })
+    await config({ experimental, cli: { plugins: ["-opencode.sidebar.todo"] } })
     await term.open(id)
     await until("Headway's is there", term.side, has(/1\/3$/))
     if ((await term.side()).some((line) => /Todo/.test(line))) throw new Error("the list of OpenCode is still there")

@@ -63,7 +63,7 @@ Uma permissão ou pergunta fica marcada até você responder, mesmo a de um suba
 <img width="400" alt="A faixa com o plano concluído: quanto demorou, 6 de 6 e seis segmentos verdes" src="docs/screenshots/br/done.png">
 
 **Como terminou**<br>
-Concluído e em quanto tempo, em pausa ou parado por causa de um erro.
+Concluído e em quanto tempo, antes de a faixa sair; em pausa ou parado por causa de um erro.
 
 </td>
 </tr>
@@ -134,7 +134,7 @@ Para desinstalar, escreva `remove` no lugar de `update`; se for uma cópia local
 
 #### A faixa
 
-Ela aparece quando a sessão tem um plano. Mostra a tarefa atual e, ao lado, o que o agente faz: o comando que executa, o arquivo que lê ou edita, o que procura. Quando algo espera você, ela diz isso em âmbar, e conta os subagentes trabalhando. Há um segmento por tarefa: verde quando está feita, azul para a atual e cinza para as demais; um plano com tarefas demais para distingui-las mostra só a contagem. Se o agente para no meio, você lê **Em pausa**, ou **Parou por causa de um erro** se esse foi o motivo. Quando você pede outra coisa, um plano concluído sai da faixa, e um inacabado fica como **Plano anterior** enquanto o agente trabalha, até ele o retomar ou escrever outro.
+Ela aparece quando a sessão tem um plano. Mostra a tarefa atual e, ao lado, o que o agente faz: o comando que executa, o arquivo que lê ou edita, o que procura. Quando algo espera você, ela diz isso em âmbar, e conta os subagentes trabalhando. Há um segmento por tarefa: verde quando está feita, azul para a atual e cinza para as demais; um plano com tarefas demais para distingui-las mostra só a contagem. Se o agente para no meio, você lê **Em pausa**, ou **Parou por causa de um erro** se esse foi o motivo. Quando uma tarefa termina, o segmento dela se enche e brilha enquanto a faixa a nomeia por um momento; com o movimento reduzido no OpenCode Desktop, nada se mexe. Alguns segundos depois da última, a faixa sai, e o plano concluído continua no painel lateral. Quando você pede outra coisa, um plano inacabado fica como **Plano anterior** enquanto o agente trabalha, até ele o retomar ou escrever outro.
 
 #### O plano inteiro
 
@@ -167,7 +167,7 @@ Quem decide é o agente, então às vezes ele pode pular o plano ou concluir dua
 <details>
 <summary><strong>Duas listas ao mesmo tempo</strong></summary>
 
-O OpenCode mostra a mesma lista do jeito dele. No terminal, você pode ocultar a dele na barra lateral, em `~/.config/opencode/cli.json`:
+O Headway evita que o OpenCode repita o plano, então você vê uma só barra. Se você ligou a `todowrite` do próprio OpenCode, o OpenCode também mostra essa lista. No terminal, você pode ocultá-la da barra lateral, em `~/.config/opencode/cli.json`:
 
 ```json
 {
@@ -175,7 +175,7 @@ O OpenCode mostra a mesma lista do jeito dele. No terminal, você pode ocultar a
 }
 ```
 
-No OpenCode Desktop, a pequena etiqueta dele com a tarefa atual continua lá enquanto o agente trabalha: um plugin não pode tirá-la.
+No OpenCode Desktop, a pequena etiqueta dele com a tarefa atual some se você desligar essa lista: o Headway então adiciona a sua. No terminal, uma etapa em que a lista do Headway é atualizada diz “Cleared todos” quando você a abre: o plano continua lá.
 
 </details>
 
