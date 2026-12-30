@@ -1,5 +1,5 @@
 import { expect, test } from "vitest"
-import { buildPlan, parseTasks } from "../src/model/history"
+import { buildPlan, parseList } from "../src/model/history"
 import type { PlanUpdate, TaskStatus } from "../src/model/types"
 
 /** One finished `todowrite` call: `u(5, "A:completed", "B:pending")`. */
@@ -70,6 +70,21 @@ test("two tasks with the same text do not share their times", () => {
 
 test("a finished task keeps its time in later calls", () => {
   expect(plan([u(0, "A:in_progress"), u(5, "A:completed"), u(20, "A:completed")]).tasks[0]!.ms).toBe(5)
+})
+
+const parseTasks = (input: unknown) => parseList(input).tasks
+
+test("a list too long to show keeps its first 200 tasks and counts the others", () => {
+  const tasks = Array.from({ length: 205 }, (_, i) => ({ content: `T${i}`, status: i === 200 ? "completed" : i === 201 ? "cancelled" : "pending" }))
+  const list = parseList({ tasks })
+  expect(list.tasks).toHaveLength(200)
+  expect(list.rest).toEqual({ hidden: 5, done: 1, total: 4 })
+  expect(parseList({ tasks: tasks.slice(0, 200) }).rest).toBeUndefined()
+})
+
+test("a task's text is one line of 500 characters at most, without what can't be seen", () => {
+  expect(parseTasks({ tasks: [{ content: "a\n\u202eb", status: "pending" }, { content: "\u200b" }] })).toEqual([{ text: "a b", status: "pending" }])
+  expect(parseTasks({ tasks: [{ content: "x".repeat(10_000) }] })[0]!.text).toHaveLength(500)
 })
 
 test("a malformed list never throws and keeps what is usable", () => {

@@ -24,7 +24,10 @@ function world() {
   const held = new Map<string, Promise<void>>()
   const ctx = {
     session: {
-      get: async ({ sessionID }: { sessionID: string }) => sessions[sessionID],
+      get: async ({ sessionID }: { sessionID: string }) => {
+        if (!sessions[sessionID]) throw new Error("not found")
+        return sessions[sessionID]
+      },
       context: async ({ sessionID }: { sessionID: string }) => {
         reads.push(sessionID)
         if (broken.delete(sessionID)) throw new Error("no answer")
@@ -292,6 +295,29 @@ test("what waits for the user: permissions and questions, the subagents' too", a
     { sessionID: "root", kind: "question", what: "¿Qué base de datos?" },
     { sessionID: "kid", kind: "permission", what: "read sample.env" },
   ])
+})
+
+test("asking for sessions that don't exist forgets none that do", async () => {
+  const { facts, messages } = world()
+  messages.root = [said("m2", 10, call("todowrite", list("A:in_progress"), 12))]
+  await facts.read("root")
+  messages.root = []
+  for (let i = 0; i < 60; i++) await expect(facts.read(`gone${i}`)).rejects.toThrow()
+  expect((await facts.read("root")).updates).toHaveLength(1)
+})
+
+test("a long title or name is cut", async () => {
+  const { facts, sessions } = world()
+  sessions.root!.title = "x".repeat(10_000)
+  sessions.kid = { id: "kid", title: "y".repeat(10_000), agent: "z\n".repeat(10_000), parentID: "root", time: { created: 1 } }
+  const { title, agents } = await facts.read("root")
+  expect([title.length, agents[0]!.text.length, agents[0]!.name.length]).toEqual([200, 200, 60])
+})
+
+test("what waits says which command or site, not its keys", async () => {
+  const { facts, permissions } = world()
+  permissions.root = [{ action: "shell", resources: ["curl -H 'X: EXAMPLE' https://example.com"] }, { action: "webfetch", resources: ["https://example.com/?key=EXAMPLE"] }]
+  expect((await facts.read("root")).waits.map((wait) => wait.what)).toEqual(["shell curl", "webfetch example.com"])
 })
 
 test("only the 50 sessions read last are remembered", async () => {

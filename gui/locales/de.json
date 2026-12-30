@@ -18,6 +18,8 @@
   "state.waiting.other": "Wartet auf {{count}} Unteragenten",
   "tasks.one": "{{count}} Aufgabe",
   "tasks.other": "{{count}} Aufgaben",
+  "more.one": "und {{count}} weitere Aufgabe",
+  "more.other": "und {{count}} weitere Aufgaben",
   "section.next": "Als Nächstes",
   "section.done": "Erledigt",
   "task.completed": "Erledigt",

@@ -140,3 +140,7 @@ test("the finished plan lights up whole and then leaves", () => {
   expect(new Set(lit[1]!.filter((span) => span.text.trim() !== "").map((span) => span.tone))).toEqual(new Set(["strong"]))
   expect(stripLines(done, es, 80, { presence: 0 })).toEqual([])
 })
+
+test("tasks that don't fit are counted at the end", () => {
+  expect(detail(ready({ more: 4800 })).slice(-2)).toEqual(["", "y 4800 tareas más"])
+})

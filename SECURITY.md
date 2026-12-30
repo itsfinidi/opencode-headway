@@ -24,6 +24,11 @@ or edits a session. Unless `guide` is `false`, it adds a short fixed instruction
 to the main conversation and, when OpenCode has its task list turned off, a tool
 that takes the list and changes nothing else.
 
-The texts of the tasks come from the model. They are only ever shown as text. A
+A command is shown by its name only, such as `npm test` or `curl`, and an address by
+its site, because the rest may carry a key. What the agent searches for, file names
+and the texts of tasks and questions are shown as they are, cut short.
+
+The texts of the tasks come from the model. They are only ever shown as text, on
+one line, without characters that can't be seen; a list is read up to 200 tasks. A
 plan that makes Headway run markup or a command, a write to a session, or a
 request to any other host is worth reporting privately.

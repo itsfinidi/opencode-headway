@@ -36,6 +36,7 @@ export function panel(ui: Ui, state: FeedState, x: Phrases, { now, calm }: Panel
     card(ui, x, progress, sessionID, agents, now, moves),
     list(ui, x, x.t("section.next"), next),
     list(ui, x, x.t("section.done"), done),
+    progress.more ? ui.text(x.t("more", { count: progress.more }), { size: 12, color: "text-weaker" }) : null,
   ].filter((each) => each !== null)
 }
 

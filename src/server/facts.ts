@@ -1,6 +1,6 @@
 // Reads from OpenCode what the progress is worked out from. Nothing is written anywhere.
-import { describeTool } from "../model/action"
-import { parseTasks } from "../model/history"
+import { describeRequest, describeTool } from "../model/action"
+import { parseList } from "../model/history"
 import { oneLine } from "../model/text"
 import type { Action, AgentFacts, Facts, PlanUpdate, Wait } from "../model/types"
 import type { Message, ServerContext, SessionInfo } from "./context"
@@ -10,6 +10,8 @@ const MAX_AGENTS = 20
 /** How far down subagents are followed. OpenCode lets them have their own, two levels unless configured. */
 const MAX_DEPTH = 3
 const MAX_WAIT = 60
+const MAX_TITLE = 200
+const MAX_NAME = 60
 const LIST = "todowrite"
 
 type Outcome = Facts["idles"][number]["outcome"]
@@ -113,7 +115,7 @@ export function createFacts(ctx: ServerContext): FactsReader {
       throw error
     })
     const running = isRunning(session)
-    const agent: AgentFacts = { id: session.id, name: session.agent ?? "subagent", text: oneLine(session.title ?? ""), running, runs: runsOf(history.entries(), running, session.time.created) }
+    const agent: AgentFacts = { id: session.id, name: oneLine(session.agent ?? "subagent", MAX_NAME), text: oneLine(session.title ?? "", MAX_TITLE), running, runs: runsOf(history.entries(), running, session.time.created) }
     if (running && history.action) agent.action = history.action
     return agent
   }
@@ -121,7 +123,7 @@ export function createFacts(ctx: ServerContext): FactsReader {
   async function waitsOf(sessionID: string): Promise<Wait[]> {
     const [permissions, forms] = await Promise.all([ctx.permission.list({ sessionID }), ctx.session.form.list({ sessionID })])
     return [
-      ...permissions.map(({ action, resources }): Wait => ({ sessionID, kind: "permission", what: oneLine(`${action} ${resources[0] ?? ""}`, MAX_WAIT) })),
+      ...permissions.map(({ action, resources }): Wait => ({ sessionID, kind: "permission", what: describeRequest(action, resources[0]) })),
       ...forms.map(({ title }): Wait => ({ sessionID, kind: "question", what: oneLine(title ?? "", MAX_WAIT) })),
     ]
   }
@@ -147,6 +149,8 @@ export function createFacts(ctx: ServerContext): FactsReader {
       return [...kept.keys()]
     },
     async read(sessionID) {
+      // One that doesn't exist fails here, before it takes the place of another.
+      if (!kept.has(sessionID)) await ctx.session.get({ sessionID })
       const own = keep(sessionID)
       const [session, children] = await Promise.all([ctx.session.get({ sessionID }), agentsOf(sessionID), own.history.load(() => ctx.session.context({ sessionID }))])
       const [agents, waits] = await Promise.all([
@@ -154,7 +158,7 @@ export function createFacts(ctx: ServerContext): FactsReader {
         Promise.all([sessionID, ...children.map(({ id }) => id)].map(waitsOf)),
       ])
       const running = isRunning(session)
-      const facts: Facts = { title: oneLine(session.title ?? ""), running, ...sorted(own.history.entries(session.revert?.messageID)), agents, waits: waits.flat() }
+      const facts: Facts = { title: oneLine(session.title ?? "", MAX_TITLE), running, ...sorted(own.history.entries(session.revert?.messageID)), agents, waits: waits.flat() }
       if (running && own.history.action) facts.action = own.history.action
       return facts
     },
@@ -218,6 +222,6 @@ function toEntry(message: Message): Entry {
   if (message.type !== "assistant") return { kind: message.type === "synthetic" ? "woken" : "other", at }
   const updates = tools(message)
     .filter((tool) => tool.name === LIST && tool.state.status === "completed")
-    .map((tool) => ({ id: tool.id, at: tool.time.completed ?? tool.time.created, tasks: parseTasks(tool.state.input) }))
+    .map((tool) => ({ id: tool.id, at: tool.time.completed ?? tool.time.created, ...parseList(tool.state.input) }))
   return { kind: "said", at, updates }
 }

@@ -18,6 +18,8 @@
   "state.waiting.other": "서브에이전트 {{count}}개를 기다리는 중",
   "tasks.one": "작업 {{count}}개",
   "tasks.other": "작업 {{count}}개",
+  "more.one": "그 외 작업 {{count}}개",
+  "more.other": "그 외 작업 {{count}}개",
   "section.next": "다음",
   "section.done": "완료",
   "task.completed": "완료",
