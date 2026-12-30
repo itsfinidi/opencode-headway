@@ -8,6 +8,7 @@
 <p align="center"><strong>에이전트의 계획이 한 단계씩 나아가는 모습을 지켜보세요.</strong></p>
 
 <p align="center">
+  <a href="https://github.com/itsfinidi/opencode-headway/releases/latest"><img alt="Release" src="https://img.shields.io/github/v/release/itsfinidi/opencode-headway?style=flat-square"></a>
   <a href="https://github.com/itsfinidi/opencode-headway/actions/workflows/ci.yml"><img alt="CI" src="https://img.shields.io/github/actions/workflow/status/itsfinidi/opencode-headway/ci.yml?style=flat-square"></a>
   <a href="LICENSE"><img alt="MIT" src="https://img.shields.io/badge/license-MIT-2f5bd3?style=flat-square"></a>
   <a href="https://opencode.ai"><img alt="OpenCode ≥ 2.6.6" src="https://img.shields.io/badge/OpenCode-%E2%89%A5_2.6.6-46576b?style=flat-square"></a>
@@ -21,7 +22,7 @@
 ---
 
 > [!IMPORTANT]
-> **Headway에는 OpenCode Desktop 2.6.6 이상이, 터미널에서는 OpenCode 2.6.6 이상이 필요합니다.** 아직 번호가 붙은 버전은 없습니다. 아래 명령은 이 저장소의 최신 내용을 설치합니다.
+> **Headway에는 OpenCode Desktop 2.6.6 이상이, 터미널에서는 OpenCode 2.6.6 이상이 필요합니다.**
 
 OpenCode Desktop과 터미널의 OpenCode를 위한 비공식 플러그인입니다. 입력란 위의 막대가 에이전트가 어떤 작업을 하고 있는지, 지금 무엇을 하는지, 응답을 기다리는 것이 있는지, 얼마나 남았는지 알려 줍니다. 메시지를 보내거나 권한 요청에 답하는 일은 없습니다.
 
@@ -69,21 +70,29 @@ OpenCode Desktop과 터미널의 OpenCode를 위한 비공식 플러그인입니
 </tr>
 </table>
 
-## 설치
+## 설치 · v0.1.0
+
+**이미 Headway를 쓰고 있나요?** npm으로 설치했다면 대신 `opencode plugin update opencode-headway`를 실행하세요. GitHub에서 설치했거나 로컬 사본이라면 먼저 제거하세요. 사용한 명령에서 `add`를 `remove`로 바꿔 실행하거나, `opencode.json(c)`에서 그 경로를 지우면 됩니다.
 
 ```sh
-opencode plugin add github:itsfinidi/opencode-headway
+opencode plugin add opencode-headway
 ```
 
 OpenCode Desktop이 물으면 활성화하세요. Headway에 필요한 것은 서버에 있는 자신의 부분을 호출하는 것뿐입니다. 다른 컴퓨터의 서버로 작업한다면 그곳에도 설치하세요.
 
+또는 이 릴리스로 고정하려면:
+
+```sh
+opencode plugin add github:itsfinidi/opencode-headway#v0.1.0
+```
+
 <details>
 <summary><strong>로컬 폴더, ZIP 또는 직접 설치</strong></summary>
 
-1. [ZIP](https://github.com/itsfinidi/opencode-headway/archive/refs/heads/main.zip)을 옮기지 않을 폴더에 풀거나 저장소를 클론하세요. 플러그인은 이미 빌드되어 있어 npm 설치가 필요 없습니다.
+1. [ZIP](https://github.com/itsfinidi/opencode-headway/archive/refs/tags/v0.1.0.zip)을 옮기지 않을 폴더에 풀거나 저장소를 클론하세요. 플러그인은 이미 빌드되어 있어 npm 설치가 필요 없습니다.
 
    ```sh
-   git clone https://github.com/itsfinidi/opencode-headway.git
+   git clone --branch v0.1.0 https://github.com/itsfinidi/opencode-headway.git
    ```
 
 2. 그 폴더에서 설치 프로그램을 실행하세요(Node.js 24 이상). 미리보기를 확인하고 승인하세요.
@@ -116,7 +125,7 @@ OpenCode Desktop이 물으면 활성화하세요. Headway에 필요한 것은 �
 전역 항목 하나로 모든 창과 모든 터미널에 Headway가 추가됩니다. 최신 버전으로 바꾸려면:
 
 ```sh
-opencode plugin update github:itsfinidi/opencode-headway
+opencode plugin update opencode-headway
 ```
 
 제거하려면 `update` 대신 `remove`를 쓰세요. 로컬 사본이라면 `opencode.json(c)`에서 그 경로를 지우세요. 업데이트 후 OpenCode Desktop이 플러그인을 활성화할지 다시 물을 수 있습니다.
@@ -191,7 +200,7 @@ OpenCode Desktop에서는 그 목록을 끄면 현재 작업을 보여 주는 Op
 <details>
 <summary><strong>호환성, 한계, 확인한 내용</strong></summary>
 
-Linux에서 OpenCode Desktop 2.6.7과 터미널의 OpenCode 2.6.7을 화면 없이, 일회용 프로필과 모의 모델로 확인했습니다. 에이전트가 일하는 동안의 막대와 계획, 서브에이전트의 권한 요청, 일시 중지, 오류, 압축, 작업 60개짜리 계획, 메시지 2,000개짜리 대화, 빠른 세션 전환, 멈췄다가 돌아오는 서버, 밝은 테마와 어두운 테마입니다. 조작은 모의로 했습니다.
+Linux에서 OpenCode Desktop 2.7.0과 터미널의 OpenCode 2.7.0을 화면 없이, 일회용 프로필과 모의 모델로 확인했습니다. 에이전트가 일하는 동안의 막대와 계획, 서브에이전트의 권한 요청, 일시 중지, 오류, 압축, 작업 60개짜리 계획, 메시지 2,000개짜리 대화, 빠른 세션 전환, 멈췄다가 돌아오는 서버, 밝은 테마와 어두운 테마입니다. 조작은 모의로 했습니다.
 
 확인하지 않은 것: 장기간의 일상 사용, 유료 모델, Windows, macOS, 다른 컴퓨터의 서버, 화면 낭독기. Windows와 macOS에서는 자동 테스트만 실행합니다.
 

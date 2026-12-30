@@ -8,6 +8,7 @@
 <p align="center"><strong>看着智能体的计划一步步推进，随时掌握进度。</strong></p>
 
 <p align="center">
+  <a href="https://github.com/itsfinidi/opencode-headway/releases/latest"><img alt="Release" src="https://img.shields.io/github/v/release/itsfinidi/opencode-headway?style=flat-square"></a>
   <a href="https://github.com/itsfinidi/opencode-headway/actions/workflows/ci.yml"><img alt="CI" src="https://img.shields.io/github/actions/workflow/status/itsfinidi/opencode-headway/ci.yml?style=flat-square"></a>
   <a href="LICENSE"><img alt="MIT" src="https://img.shields.io/badge/license-MIT-2f5bd3?style=flat-square"></a>
   <a href="https://opencode.ai"><img alt="OpenCode ≥ 2.6.6" src="https://img.shields.io/badge/OpenCode-%E2%89%A5_2.6.6-46576b?style=flat-square"></a>
@@ -21,7 +22,7 @@
 ---
 
 > [!IMPORTANT]
-> **Headway 需要 OpenCode Desktop 2.6.6 或更高版本；在终端中需要 OpenCode 2.6.6 或更高版本。** 目前还没有带编号的版本：下面的命令会安装本仓库的最新内容。
+> **Headway 需要 OpenCode Desktop 2.6.6 或更高版本；在终端中需要 OpenCode 2.6.6 或更高版本。**
 
 一个非官方插件，适用于 OpenCode Desktop，也适用于终端中的 OpenCode：输入框上方的进度条会告诉你智能体正在做哪个任务、此刻在做什么、是否有事等你处理，以及还剩多少。它从不发送消息，也不会替你回应权限请求。
 
@@ -69,21 +70,29 @@
 </tr>
 </table>
 
-## 安装
+## 安装 · v0.1.0
+
+**已经装过 Headway？** 通过 npm 安装的，改为运行 `opencode plugin update opencode-headway`。从 GitHub 安装的或本地副本，请先移除：把之前所用命令中的 `add` 换成 `remove` 再运行，或从 `opencode.json(c)` 中删除其路径。
 
 ```sh
-opencode plugin add github:itsfinidi/opencode-headway
+opencode plugin add opencode-headway
 ```
 
 OpenCode Desktop 询问时请启用它：Headway 只需要调用它自己在服务器上的部分，别无其他。如果你使用另一台电脑上的服务器，请在那里也安装它。
 
+如要固定到此版本，可改用：
+
+```sh
+opencode plugin add github:itsfinidi/opencode-headway#v0.1.0
+```
+
 <details>
 <summary><strong>本地文件夹、ZIP 或手动安装</strong></summary>
 
-1. 将 [ZIP](https://github.com/itsfinidi/opencode-headway/archive/refs/heads/main.zip) 解压到一个固定的文件夹，或克隆仓库。插件已构建好，无需用 npm 安装任何东西。
+1. 将 [ZIP](https://github.com/itsfinidi/opencode-headway/archive/refs/tags/v0.1.0.zip) 解压到一个固定的文件夹，或克隆仓库。插件已构建好，无需用 npm 安装任何东西。
 
    ```sh
-   git clone https://github.com/itsfinidi/opencode-headway.git
+   git clone --branch v0.1.0 https://github.com/itsfinidi/opencode-headway.git
    ```
 
 2. 在该文件夹中运行安装程序（Node.js 24 或更高版本）。查看预览并确认。
@@ -116,7 +125,7 @@ OpenCode Desktop 询问时请启用它：Headway 只需要调用它自己在服�
 一个全局条目就会把 Headway 加到每个窗口和每个终端。更新到最新版本：
 
 ```sh
-opencode plugin update github:itsfinidi/opencode-headway
+opencode plugin update opencode-headway
 ```
 
 要卸载，请把 `update` 换成 `remove`；如果是本地副本，请从 `opencode.json(c)` 中删除它的路径。更新后，OpenCode Desktop 可能会再次询问是否启用插件。
@@ -191,7 +200,7 @@ Headway 会避免 OpenCode 重复显示计划，所以你只会看到一个进�
 <details>
 <summary><strong>兼容性、限制与检查情况</strong></summary>
 
-已在 Linux 上用 OpenCode Desktop 2.6.7 和终端中的 OpenCode 2.6.7 检查，以无界面方式在一次性配置中运行，并使用模拟模型：智能体工作时的进度条和计划、子智能体的权限请求、暂停、错误、压缩、60 个任务的计划、2,000 条消息的对话、快速切换会话、服务器停止后恢复，以及浅色和深色主题。操作均为模拟。
+已在 Linux 上用 OpenCode Desktop 2.7.0 和终端中的 OpenCode 2.7.0 检查，以无界面方式在一次性配置中运行，并使用模拟模型：智能体工作时的进度条和计划、子智能体的权限请求、暂停、错误、压缩、60 个任务的计划、2,000 条消息的对话、快速切换会话、服务器停止后恢复，以及浅色和深色主题。操作均为模拟。
 
 未检查：长期日常使用、付费模型、Windows、macOS、另一台电脑上的服务器和屏幕阅读器。在 Windows 和 macOS 上只运行自动测试。
 

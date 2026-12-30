@@ -84,10 +84,13 @@ checkout private. Inspect `opencode-headway-<version>.tgz`: only `package.json`,
 `README.md`, `LICENSE` and the files of `server/`, `gui/` and `tui/` belong there.
 Creating the archive does not publish it. Never publish the checkout.
 
-Test Git and the local installer in fresh profiles. For Git, run
-`opencode plugin add <specifier>` and check for a single global entry in
-`opencode.json`, then `opencode plugin remove` with the same specifier. For the
-installer, run `node scripts/install.mjs` with comments and another plugin in the
+`node dev/check-install.mjs` installs that archive with `opencode plugin add` from
+a throwaway registry, in a disposable profile: it checks the single entry, the
+installed files, what OpenCode Desktop asks, the strip in both apps and the
+removal. Give it a specifier to try what is published:
+`node dev/check-install.mjs github:itsfinidi/opencode-headway#v0.1.0`.
+
+Test the local installer in a fresh profile too: run `node scripts/install.mjs` with comments and another plugin in the
 config: check the preview, cancel and verify that nothing changed; confirm and
 verify the backup and the preserved entries; run it again and check that no file
 changes. Use a free service port, never the default one, and stop the service
