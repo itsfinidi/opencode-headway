@@ -147,7 +147,11 @@ Ela aparece quando a sessão tem um plano. Mostra a tarefa atual e, ao lado, o q
 
 #### O plano inteiro
 
-No OpenCode Desktop, ele abre no painel lateral. Primeiro vem a tarefa atual, com os subagentes trabalhando abaixo, cada um com o que faz ou o que espera. Depois vêm **A seguir**, com o que falta, e **Concluído**, com o tempo de cada tarefa.
+No OpenCode Desktop, ele abre no painel lateral. Primeiro vem a tarefa atual, com os subagentes trabalhando abaixo, cada um com o que faz ou o que espera. Depois vêm **A seguir**, com o que falta, e **Concluído**, com o tempo de cada tarefa. Um plano com mais de 200 tarefas mostra as primeiras 200 e conta as demais. Se uma parte do Headway não funcionar, as últimas linhas dizem qual, para que você possa relatar.
+
+#### O que aconteceu em cada tarefa
+
+Embaixo de cada tarefa concluída, uma linha diz o que o Headway viu enquanto isso: quantos arquivos mudaram, quais verificações foram executadas (`npm test`, uma compilação, um linter) e como foram. Uma verificação que falhou aparece em âmbar. Se nada foi executado depois da última alteração, a linha avisa. São fatos, não um veredito: se a tarefa está bem feita, quem decide é você. Quando o código de saída se perde, como em `npm test | tail`, o Headway lê o total que a ferramenta escreve; na dúvida, diz apenas que foi executada. O que um subagente faz vai para a tarefa daquele momento, e a linha indica isso. O que você ou outro programa alterar enquanto isso também conta. Não há linha se duas tarefas estavam em andamento ao mesmo tempo ou se o Headway não viu a tarefa começar.
 
 #### Tempos
 
@@ -194,6 +198,7 @@ No OpenCode Desktop, a pequena etiqueta dele com a tarefa atual some se você de
 - Ele nunca envia mensagens, responde a permissões nem altera o plano. O que ele acrescenta ao agente está acima, e você pode desligar.
 - Ele nunca diz que uma tarefa está feita se o agente não disse.
 - Ele só se conecta ao servidor da própria sessão e não grava tarefas nem mensagens em lugar nenhum.
+- De um comando ele mostra só o nome, como `npm test`, e de um endereço só o site: o resto pode conter uma chave.
 
 </details>
 

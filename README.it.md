@@ -147,7 +147,11 @@ Appare quando la sessione ha un piano. Mostra l’attività in corso e, accanto,
 
 #### Il piano intero
 
-In OpenCode Desktop si apre nel pannello laterale. Prima viene l’attività in corso, con sotto i subagenti al lavoro, ciascuno con ciò che fa o ciò che aspetta. Poi vengono **Da fare**, con ciò che manca, e **Fatto**, con la durata di ogni attività.
+In OpenCode Desktop si apre nel pannello laterale. Prima viene l’attività in corso, con sotto i subagenti al lavoro, ciascuno con ciò che fa o ciò che aspetta. Poi vengono **Da fare**, con ciò che manca, e **Fatto**, con la durata di ogni attività. Un piano con più di 200 attività mostra le prime 200 e conta le altre. Se una parte di Headway non funziona, le ultime righe dicono quale, così puoi segnalarlo.
+
+#### Che cosa è successo in ogni attività
+
+Sotto ogni attività completata, una riga dice che cosa ha visto Headway nel frattempo: quanti file sono cambiati, quali controlli sono stati eseguiti (`npm test`, una compilazione, un linter) e com’è andata. Un controllo fallito è in ambra. Se dopo l’ultima modifica non è stato eseguito niente, la riga lo dice. Sono fatti, non un giudizio: se l’attività è fatta bene lo decidi tu. Quando il codice di uscita si perde, come in `npm test | tail`, Headway legge il totale scritto dallo strumento; nel dubbio, dice solo che è stato eseguito. Quello che fa un subagente va all’attività di quel momento, e la riga lo indica. Conta anche quello che modifichi tu o un altro programma nel frattempo. Non c’è nessuna riga se due attività erano in corso insieme o se Headway non ha visto iniziare l’attività.
 
 #### Tempi
 
@@ -194,6 +198,7 @@ In OpenCode Desktop, la sua piccola etichetta con l’attività in corso scompar
 - Non invia mai messaggi, non risponde alle autorizzazioni e non modifica il piano. Ciò che aggiunge all’agente è descritto sopra, e puoi disattivarlo.
 - Non dice mai che un’attività è fatta se l’agente non l’ha detto.
 - Si collega solo al server della sessione e non salva attività né messaggi da nessuna parte.
+- Di un comando mostra solo il nome, come `npm test`, e di un indirizzo solo il sito: il resto può contenere una chiave.
 
 </details>
 

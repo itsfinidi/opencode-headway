@@ -45,7 +45,9 @@ function pictured({ messages = [], tools = [] }) {
     if (asked.some((each) => each.includes(errand))) return { call: SCRIPTS.child[done], said: "" }
     if (!asked.some((each) => each.includes(prompt))) continue
     const plan = (at) => ["todowrite", { todos: tasks.map((content, i) => ({ content, status: i < at ? D : i === at ? N : P })) }]
-    const steps = tasks.flatMap((_, at) => [[plan(at), said[at]], ...(at === 4 ? [[["subagent", { agent: "general", description: childTitle, prompt: errand }], ""]] : []), [test, ""]])
+    // Files for what is seen to happen during each task.
+    const files = [[], ["google.js"], ["session.js", "store.js"], ["button.js"], ["access.test.js"], ["guide.md"]]
+    const steps = tasks.flatMap((_, at) => [[plan(at), said[at]], ...files[at].map((path) => [["write", { path, content: "\n" }], ""]), ...(at === 4 ? [[["subagent", { agent: "general", description: childTitle, prompt: errand }], ""]] : []), [test, ""]])
     const [call, says] = [...steps, [plan(tasks.length), ""]][done] ?? [undefined, said.at(-1)]
     return { call, said: says }
   }
