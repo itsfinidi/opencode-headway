@@ -19,7 +19,11 @@ test("a file given with its folder and without it is the same", () => {
 
 test("nothing run after the last change is said, wherever it would have been", () => {
   expect(facts([run(11), change(12, "a.ts")])).toEqual({ files: 1, checks: [], untried: true })
-  expect(facts([change(12, "a.ts"), run(12)])).toMatchObject({ untried: true })
+  // At the same time, or by a command that may have gone on after it: nobody knows.
+  expect(facts([change(12, "a.ts"), run(12)])).toEqual({ files: 1, checks: [] })
+  expect(facts([{ ...change(12, "a.ts"), loose: true } as Deed])).toEqual({ files: 1, checks: [] })
+  expect(facts([run(11, "npm test:ok"), { ...change(12, "a.ts"), loose: true } as Deed])).not.toHaveProperty("stale")
+  expect(facts([{ ...change(11, "a.ts"), loose: true } as Deed, change(12, "b.ts")])).toMatchObject({ untried: true })
   expect(facts([change(12, "a.ts"), run(13)])).toEqual({ files: 1, checks: [] })
   // Tested in a later task.
   expect(facts([change(12, "a.ts"), run(30, "npm test:ok")])).toEqual({ files: 1, checks: [] })

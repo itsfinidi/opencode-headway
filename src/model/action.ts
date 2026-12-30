@@ -33,10 +33,20 @@ function shorten(field: string, value: string): string {
   return value
 }
 
-const site = (address: string) => /^[a-z][a-z0-9+.-]*:\/\/(?:[^/?#]*@)?([^/?#@]+)/i.exec(address)?.[1]
+/** An address's site, when it is clear which part of it that is. */
+function site(address: string): string | undefined {
+  const [, host = "", rest = ""] = /^\s*(?:[a-z][a-z0-9+.-]*:\/\/)?(?:[^/?#\s]*@)?([^/?#\s]*)(.*)/is.exec(address) ?? []
+  if (!/^(?:localhost|[\w-]+(?:\.[\w-]+)+)(?::\d{1,5})?$/.test(host)) return undefined
+  // A password with a slash in it looks like a site: the real one comes after the "@".
+  return rest.includes("@") && (host.includes(":") || !host.includes(".")) ? undefined : host
+}
 
 /** What a permission is asked for, as short as an action. */
-export function describeRequest(action: string, resource: string | undefined): string {
-  const what = resource === undefined ? "" : action === "shell" || action === "bash" ? commandName(resource) : (site(resource) ?? resource)
+export function describeRequest(action: string, resource = ""): string {
+  const what =
+    action === "shell" || action === "bash" ? commandName(resource)
+    : action === "webfetch" || resource.includes("://") ? (site(resource) ?? "")
+    // What follows may be an address's values.
+    : resource.split("?")[0]!
   return oneLine(`${action} ${what}`, MAX_DETAIL)
 }

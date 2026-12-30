@@ -19,7 +19,7 @@ export function listOf(input: unknown): unknown[] | undefined {
  */
 export function parseList(input: unknown): { tasks: ListedTask[]; rest?: Rest } {
   const tasks: ListedTask[] = []
-  const rest: Rest = { hidden: 0, done: 0, total: 0 }
+  const rest: Rest = { hidden: 0, done: 0, active: 0, total: 0 }
   for (const todo of listOf(input) ?? []) {
     if (typeof todo !== "object" || todo === null) continue
     const { content, status } = todo as { content?: unknown; status?: unknown }
@@ -31,6 +31,7 @@ export function parseList(input: unknown): { tasks: ListedTask[]; rest?: Rest } 
       rest.hidden++
       if (known !== "cancelled") rest.total++
       if (known === "completed") rest.done++
+      if (known === "in_progress") rest.active++
     }
   }
   return rest.hidden > 0 ? { tasks, rest } : { tasks }

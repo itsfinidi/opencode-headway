@@ -9,6 +9,8 @@ export interface ListedTask {
 export interface Rest {
   hidden: number
   done: number
+  /** Those in progress. */
+  active: number
   total: number
 }
 
@@ -29,7 +31,7 @@ export interface Check {
 }
 
 /** Something that was done: files that changed, or anything that was run, with the checks in it. */
-export type Deed = { at: number; /** A subagent did it. */ agent?: true } & ({ kind: "change"; files: readonly string[] } | { kind: "run"; checks: readonly Check[] })
+export type Deed = { at: number; /** A subagent did it. */ agent?: true } & ({ kind: "change"; files: readonly string[]; loose?: true } | { kind: "run"; checks: readonly Check[] })
 
 /** What was seen to happen while a task was in hand. It is no judgement of the task. */
 export interface TaskFacts {

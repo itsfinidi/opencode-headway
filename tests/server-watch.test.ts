@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, expect, test, vi } from "vitest"
+import { problems } from "../src/guard"
 import type { ServerContext, ServerEvent } from "../src/server/context"
 import { startWatch } from "../src/server/watch"
 
@@ -125,6 +126,28 @@ test("a new subagent, a permission and a question count", async () => {
   expect(changed.slice(2)).toEqual(["s2", "s3"])
 })
 
+test("a command of the user's own is a change", async () => {
+  const { touched, send } = world()
+  await send("session.shell.started")
+  await send("session.shell.ended")
+  expect(touched).toEqual(["root", "root"])
+})
+
+test("what comes just before a notice, and may not be stored yet, gets another", async () => {
+  const { changed, touched, send } = world({ kid: ["root"] })
+  await send("session.tool.called", { sessionID: "root" })
+  await vi.advanceTimersByTimeAsync(140)
+  await send("session.tool.called", { sessionID: "kid" })
+  await vi.advanceTimersByTimeAsync(10)
+  expect(changed).toEqual(["root"])
+  touched.length = 0
+  await vi.advanceTimersByTimeAsync(200)
+  expect(touched).toContain("kid")
+  expect(changed.filter((id) => id === "root")).toHaveLength(2)
+  await vi.advanceTimersByTimeAsync(1000)
+  expect(changed.filter((id) => id === "root")).toHaveLength(2)
+})
+
 test("a session's own change is told before anything else, even from a folder it is no longer in", async () => {
   const { touched, changed, send } = world()
   await send("session.tool.called")
@@ -139,6 +162,8 @@ test("a subagent born in another folder is news for everyone above it", async ()
   await send("session.created", { sessionID: "grandkid", parentID: "kid" }, "/elsewhere")
   expect(born).toEqual(["kid"])
   await vi.advanceTimersByTimeAsync(150)
+  // Once more: whoever asked in between may not have seen it.
+  expect(born).toEqual(["kid", "kid"])
   expect([...changed].sort()).toEqual(["grandkid", "kid", "root"])
 })
 
@@ -171,4 +196,18 @@ test("closing stops the stream and the notices on their way", async () => {
   await vi.advanceTimersByTimeAsync(5000)
   expect(changed).toEqual([])
   expect(subscriptions()).toBe(1)
+})
+
+test("a stream that breaks once is no problem; one that keeps breaking is", async () => {
+  const { breakNow, send } = world()
+  breakNow()
+  await vi.advanceTimersByTimeAsync(1000)
+  expect(problems().has("server.events")).toBe(false)
+  for (let i = 0; i < 3; i++) {
+    breakNow()
+    await vi.advanceTimersByTimeAsync(1000)
+  }
+  expect(problems().has("server.events")).toBe(true)
+  await send("session.tool.called")
+  expect(problems().has("server.events")).toBe(false)
 })

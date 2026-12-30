@@ -22,7 +22,8 @@ export function buildProgress(facts: Facts): Progress {
     return progress
   }
   const inHand = tasks.findIndex((task) => task.status === "in_progress")
-  const current = inHand !== -1 ? inHand : tasks.findIndex((task) => task.status === "pending")
+  // The one in hand may be among those that are only counted.
+  const current = inHand !== -1 || rest?.active ? inHand : tasks.findIndex((task) => task.status === "pending")
   if (current !== -1) progress.current = current
   if (state === "working" && facts.action) progress.action = facts.action
   return progress

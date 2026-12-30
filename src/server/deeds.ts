@@ -1,6 +1,6 @@
 // What a message did: the files it changed and the commands it ran.
-import { checksIn, checksOf } from "../model/command"
-import { hasOwnTotal, summaryOf } from "../model/summary"
+import { checksOf, totalsIn } from "../model/command"
+import { summaryOf } from "../model/summary"
 import type { Check, Deed } from "../model/types"
 import { toolsOf, type Message, type ToolPart } from "./context"
 
@@ -13,41 +13,51 @@ const ENDED: ReadonlySet<unknown> = new Set(["completed", "exited"])
 export function deedsOf(message: Message): Deed[] {
   const { created } = message.time
   // A command of the user's own.
-  if (message.type === "shell") return [{ kind: "run", at: created, checks: checks(message.command, message, () => "") }]
-  const tools = toolsOf(message).filter((tool) => tool.state.status === "completed")
-  const edits = tools.filter((tool) => EDITS.has(tool.name))
-  const runs = tools.filter((tool) => !QUIET.has(tool.name)).map((tool) => ({
+  if (message.type === "shell") return [{ kind: "run", at: created, checks: checks(message.command, message) }]
+  const tools = toolsOf(message)
+  const edits = tools.filter((tool) => EDITS.has(tool.name) && tool.state.status === "completed")
+  // One that goes on or was interrupted has checked nothing yet, but something was run.
+  const runs = tools.filter((tool) => !QUIET.has(tool.name) && STARTED.has(tool.state.status)).map((tool) => ({
     kind: "run" as const,
     at: startOf(tool),
-    checks: tool.name === "shell" ? checks(tool.state.input?.command, tool.state.metadata, () => said(tool)) : [],
+    checks: tool.name === "shell" && tool.state.status === "completed" ? checks(tool.state.input?.command, tool.state.metadata, said(tool)) : [],
   }))
   // OpenCode's own count of a step has also what its commands changed.
   const seen = strings(message.snapshot?.files)
-  const files = seen.length > 0 ? seen : edits.flatMap(edited)
+  const written = edits.flatMap(edited)
+  const files = seen.length > 0 ? seen : written
   if (files.length === 0) return runs
-  // When a command changed them it is not known at what point. A check is taken to come after.
-  const at = Math.max(created, ...edits.map(startOf), ...(seen.length > 0 ? runs.filter((run) => run.checks.length === 0).map((run) => run.at) : []))
-  return [{ kind: "change", at, files }, ...runs]
+  const at = Math.max(created, ...edits.map(startOf))
+  // A command that changed some may have done it before, between or after anything else. A check is taken to come after.
+  const others = seen.every((file) => written.some((each) => isSame(file, each))) ? [] : runs.filter((run) => run.checks.length === 0)
+  if (others.length === 0) return [{ kind: "change", at, files }, ...runs]
+  return [{ kind: "change", at: Math.max(at, ...others.map((run) => run.at)), files, loose: true }, ...runs]
 }
+
+const STARTED: ReadonlySet<unknown> = new Set(["completed", "running", "error"])
 
 const startOf = ({ time }: ToolPart) => time.ran ?? time.created
 
-function checks(command: unknown, ended: { status?: unknown; exit?: unknown } | undefined, output: () => string): Check[] {
+/** One may come with its whole path and the other from the project's folder. */
+function isSame(file: string, other: string): boolean {
+  const [a, b] = [file, other].map((each) => each.replaceAll("\\", "/").replace(/^\.\//, "")) as [string, string]
+  return a === b || b.endsWith(`/${a}`) || a.endsWith(`/${b}`)
+}
+
+function checks(command: unknown, ended: { status?: unknown; exit?: unknown } | undefined, output?: string): Check[] {
   if (typeof command !== "string") return []
   // One that was stopped or goes on has no exit code of its own.
-  const found = checksOf(command, ENDED.has(ended?.status) && typeof ended?.exit === "number" ? ended.exit : undefined)
-  if (found.some((check) => check.result !== "ran")) return found
-  const names = checksIn(command)
-  // With more than one, a total is only told apart when its tool is named, and once.
-  const known = names.filter((name) => names.length === 1 || (hasOwnTotal(name) && names.filter((each) => each === name).length === 1))
-  if (known.length === 0) return found
-  const text = output()
-  const totals = new Map(known.map((name) => [name, summaryOf(text, name)]))
-  // That there is a total also says that it ran.
-  return names.flatMap((name): Check[] => {
-    const result = totals.get(name)
-    return result ? [{ name, result }] : found.filter((check) => check.name === name).slice(0, 1)
-  })
+  const exit = ENDED.has(ended?.status) && typeof ended?.exit === "number" ? ended.exit : undefined
+  const found = checksOf(command, exit, output)
+  if (output === undefined || (found.length > 0 && found.every((check) => check.result !== "ran"))) return found
+  const told = new Map<string, Check>()
+  for (const { name, cut } of totalsIn(command)) {
+    const result = summaryOf(output, name, cut)
+    if (result === "failed" || (result === "ok" && exit === 0)) told.set(name, { name, result })
+  }
+  // Its own exit code goes first. That there is a total also says that it ran.
+  const checks = found.map((check) => (check.result === "ran" ? (told.get(check.name) ?? check) : check))
+  return [...checks, ...[...told.values()].filter(({ name }) => found.every((check) => check.name !== name))]
 }
 
 /** What it wrote. Only how a check went is taken from it. */

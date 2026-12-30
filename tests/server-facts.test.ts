@@ -69,7 +69,7 @@ test("the plan, the user's messages and what the agent does now", async () => {
     action: { kind: "run", detail: "npm test" },
     agents: [],
     waits: [],
-    deeds: [],
+    deeds: [{ kind: "run", at: 21, checks: [] }],
   })
 })
 
