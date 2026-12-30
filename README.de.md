@@ -63,7 +63,7 @@ Eine Berechtigung oder Frage bleibt markiert, bis du antwortest, auch die eines 
 <img width="400" alt="Der Streifen mit dem abgeschlossenen Plan: die Dauer, 6 von 6 und sechs grüne Abschnitte" src="docs/screenshots/de/done.png">
 
 **Wie es ausging**<br>
-Abgeschlossen und in welcher Zeit, pausiert oder durch einen Fehler angehalten.
+Abgeschlossen und in welcher Zeit, bevor der Streifen verschwindet; pausiert oder durch einen Fehler angehalten.
 
 </td>
 </tr>
@@ -134,7 +134,7 @@ Zum Deinstallieren schreibe `remove` statt `update`; bei einer lokalen Kopie ent
 
 #### Der Streifen
 
-Er erscheint, wenn die Sitzung einen Plan hat. Er zeigt die aktuelle Aufgabe und daneben, was der Agent tut: den Befehl, den er ausführt, die Datei, die er liest oder bearbeitet, wonach er sucht. Wartet etwas auf dich, sagt er es in Bernstein, und er zählt die arbeitenden Unteragenten. Es gibt einen Abschnitt pro Aufgabe: grün, wenn sie erledigt ist, blau für die aktuelle und grau für die übrigen; ein Plan mit zu vielen Aufgaben, um sie zu unterscheiden, zeigt nur die Zahl. Hält der Agent mittendrin an, steht dort **Pausiert** oder **Durch einen Fehler angehalten**, wenn das der Grund war. Bittest du um etwas anderes, verschwindet ein abgeschlossener Plan aus dem Streifen; ein unfertiger bleibt als **Vorheriger Plan**, solange der Agent arbeitet, bis er ihn wieder aufnimmt oder einen neuen schreibt.
+Er erscheint, wenn die Sitzung einen Plan hat. Er zeigt die aktuelle Aufgabe und daneben, was der Agent tut: den Befehl, den er ausführt, die Datei, die er liest oder bearbeitet, wonach er sucht. Wartet etwas auf dich, sagt er es in Bernstein, und er zählt die arbeitenden Unteragenten. Es gibt einen Abschnitt pro Aufgabe: grün, wenn sie erledigt ist, blau für die aktuelle und grau für die übrigen; ein Plan mit zu vielen Aufgaben, um sie zu unterscheiden, zeigt nur die Zahl. Hält der Agent mittendrin an, steht dort **Pausiert** oder **Durch einen Fehler angehalten**, wenn das der Grund war. Ist eine Aufgabe erledigt, füllt sich ihr Abschnitt und leuchtet, während der Streifen sie kurz nennt; mit reduzierter Bewegung in OpenCode Desktop bewegt sich nichts. Ein paar Sekunden nach der letzten verschwindet der Streifen, und der abgeschlossene Plan bleibt im Seitenfenster. Bittest du um etwas anderes, bleibt ein unfertiger Plan als **Vorheriger Plan**, solange der Agent arbeitet, bis er ihn wieder aufnimmt oder einen neuen schreibt.
 
 #### Der ganze Plan
 
@@ -167,7 +167,7 @@ Der Agent entscheidet, daher kann er den Plan gelegentlich auslassen oder zwei A
 <details>
 <summary><strong>Zwei Listen zugleich</strong></summary>
 
-OpenCode zeigt dieselbe Liste auf seine Weise. Im Terminal kannst du seine Liste in der Seitenleiste ausblenden, in `~/.config/opencode/cli.json`:
+Headway verhindert, dass OpenCode den Plan wiederholt: Du siehst nur eine Leiste. Hast du das eigene `todowrite` von OpenCode eingeschaltet, zeigt OpenCode auch diese Liste. Im Terminal kannst du sie in der Seitenleiste ausblenden, in `~/.config/opencode/cli.json`:
 
 ```json
 {
@@ -175,7 +175,7 @@ OpenCode zeigt dieselbe Liste auf seine Weise. Im Terminal kannst du seine Liste
 }
 ```
 
-In OpenCode Desktop bleibt sein kleines Etikett mit der aktuellen Aufgabe stehen, solange der Agent arbeitet: Ein Plugin kann es nicht entfernen.
+In OpenCode Desktop verschwindet sein kleines Etikett mit der aktuellen Aufgabe, wenn du diese Liste ausschaltest: Headway fügt dann seine eigene hinzu. Im Terminal steht bei einem Schritt, in dem die Liste von Headway aktualisiert wird, „Cleared todos“, wenn du ihn öffnest: Der Plan ist weiterhin da.
 
 </details>
 

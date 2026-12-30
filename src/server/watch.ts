@@ -1,5 +1,6 @@
 // Says which sessions' progress may have changed, from OpenCode's events.
 import { guard } from "../guard"
+import { listOf } from "../model/history"
 import type { ServerContext, ServerEvent } from "./context"
 
 /** A burst of events gives one notice. A permission is also listed a moment after its event. */
@@ -53,7 +54,7 @@ export function startWatch(ctx: ServerContext, handlers: WatchHandlers): { close
    */
   const worthKeeping = (type: string, data: Record<string, unknown>): boolean => {
     const call = text(data.id) ?? ""
-    if (type === "session.tool.called" && Array.isArray((data.input as { todos?: unknown } | undefined)?.todos)) writing.add(call)
+    if (type === "session.tool.called" && listOf(data.input)) writing.add(call)
     if (type === "session.tool.failed") writing.delete(call)
     return type === "session.compaction.started" || ENDS.has(type) || (type === "session.tool.success" && writing.delete(call))
   }

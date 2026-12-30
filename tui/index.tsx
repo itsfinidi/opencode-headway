@@ -101,6 +101,78 @@ function createFeed({ snapshot, delay }) {
   };
 }
 
+// src/client/moments.ts
+var FILL = 400;
+var GLOW = 500;
+var FAREWELL = 4e3;
+var FADE = 300;
+var FRAME = 33;
+var GONE = { presence: 0 };
+function createMoments({ delay, now, onFrame }) {
+  let last;
+  let burst;
+  let ended;
+  let timer;
+  const since = (at) => {
+    const passed = at === void 0 ? Infinity : now() - at;
+    return passed < 0 ? Infinity : passed;
+  };
+  const wait = () => {
+    if (since(burst?.at) < FILL + GLOW) return FRAME;
+    const passed = since(ended);
+    return passed < FAREWELL ? Math.max(FRAME, FAREWELL - FADE - passed) : void 0;
+  };
+  const run = () => {
+    timer?.cancel();
+    timer = void 0;
+    const ms = wait();
+    if (ms === void 0) return;
+    timer = delay(ms / 1e3, () => {
+      timer = void 0;
+      onFrame();
+      run();
+    });
+  };
+  return {
+    see(state) {
+      if (state.status === "idle" || state.sessionID !== last?.sessionID) last = burst = ended = void 0;
+      if (state.status === "ready") {
+        const { sessionID, progress } = state;
+        const finished2 = last ? justFinished(last.progress, progress) : [];
+        if (finished2.length > 0 && progress.strip) burst = { at: now(), finished: finished2, text: progress.tasks[finished2.at(-1)].text };
+        if (progress.state !== "done") ended = void 0;
+        else if (last && last.progress.state !== "done") ended = now();
+        last = { sessionID, progress };
+      }
+      run();
+    },
+    look(state) {
+      if (state.status !== "ready" || !state.progress.strip) return GONE;
+      const leaving = state.progress.state === "done" ? FAREWELL - since(ended) : Infinity;
+      if (leaving <= 0) return GONE;
+      const look = { presence: Math.min(1, leaving / FADE) };
+      const passed = since(burst?.at);
+      if (burst && passed < FILL + GLOW && burst.finished.every((index) => state.progress.tasks[index]?.status === "completed")) {
+        const { finished: finished2, text } = burst;
+        look.burst = { finished: finished2, text, fill: 1 - (1 - Math.min(1, passed / FILL)) ** 2, glow: passed < FILL ? 0 : 1 - (passed - FILL) / GLOW };
+      }
+      return look;
+    },
+    close() {
+      timer?.cancel();
+      timer = last = burst = ended = void 0;
+    }
+  };
+}
+function justFinished(before, after) {
+  return after.tasks.flatMap((task, index) => {
+    if (task.status !== "completed") return [];
+    const same = before.tasks[index];
+    const was = same?.text === task.text ? same : before.tasks.find((each) => each.text === task.text);
+    return was && was.status !== "completed" ? [index] : [];
+  });
+}
+
 // src/guard.ts
 var NAME = /^[A-Za-z_$][A-Za-z0-9_$]{0,39}$/;
 var recorded = /* @__PURE__ */ new Map();
@@ -804,29 +876,33 @@ function spread(left, right, room) {
   const kept = clip(left, room - end - 2);
   return [...kept, span(" ".repeat(room - end - width(kept)), "muted"), ...right];
 }
-function segments({ tasks, current }, room) {
+function segments({ tasks, current, state }, room, burst) {
   const shown = tasks.map((task, index) => ({ task, index })).filter(({ task }) => task.status !== "cancelled");
   const free = room - (shown.length - 1);
   if (shown.length === 0 || free < shown.length) return [];
   return shown.flatMap(({ task, index }, place) => {
     const size = Math.floor(free / shown.length) + (place < free % shown.length ? 1 : 0);
-    const own = task.status === "completed" ? span("━".repeat(size), "success") : index === current ? span("━".repeat(size), "accent") : span("─".repeat(size), "muted");
-    return place === 0 ? [own] : [span(" ", "muted"), own];
+    const fresh = burst?.finished.includes(index) ?? false;
+    const full = burst && fresh ? Math.round(size * burst.fill) : size;
+    const lit = burst !== void 0 && burst.glow > 0.5 && (fresh || state === "done");
+    const own = task.status === "completed" ? [span("━".repeat(full), lit ? "strong" : "success"), span("━".repeat(size - full), "accent")].filter((each) => each.text !== "") : index === current ? [span("━".repeat(size), "accent")] : [span("─".repeat(size), "muted")];
+    return place === 0 ? own : [span(" ", "muted"), ...own];
   });
 }
 var alive = ({ agents }) => agents.filter((agent) => agent.status !== "done");
-function stripLines(progress, x, room) {
-  if (!progress.strip || room < 1) return [];
+function stripLines(progress, x, room, look = { presence: 1 }) {
+  if (!progress.strip || look.presence <= 0 || room < 1) return [];
   const short = room < NARROW;
   const detail = x.detail(progress);
-  const left = [span(x.headline(progress), "strong", { bold: true }), ...detail ? [span(progress.state === "done" ? " " : " · ", "muted"), span(oneLine(detail), "muted")] : []];
+  const finished2 = progress.state === "done" ? void 0 : look.burst?.text;
+  const left = finished2 !== void 0 ? [span("✓ ", "success"), span(oneLine(finished2), "strong", { bold: true })] : [span(x.headline(progress), "strong", { bold: true }), ...detail ? [span(progress.state === "done" ? " " : " · ", "muted"), span(oneLine(detail), "muted")] : []];
   const right = [];
   const waits = progress.waits.length;
   const agents = alive(progress).length;
   if (waits > 0) right.push(span(`⚠ ${short ? waits : x.waits(waits)}`, "warning"), span(short ? "  " : "    ", "muted"));
   else if (agents > 0 && !short) right.push(span(x.agents(agents), "muted"), span("    ", "muted"));
   right.push(span(x.count(progress, short), "text"));
-  const bar = segments(progress, room);
+  const bar = segments(progress, room, look.burst);
   return [spread(left, right, room), ...bar.length > 0 ? [bar] : []];
 }
 function detailLines(state, x, room, now) {
@@ -881,11 +957,11 @@ function agentLines(x, agent, room, now) {
 function Strip(props) {
   const progress = () => {
     const state = props.state();
-    return state.status === "ready" && state.progress.strip ? state.progress : void 0;
+    return state.status === "ready" && state.progress.strip && props.look().presence > 0 ? state.progress : void 0;
   };
   return <Show when={progress() !== void 0}>
       <box flexShrink={0} paddingLeft={2} paddingRight={2} paddingBottom={1}>
-        <Lines context={props.context} onPress={props.onPress} draw={(width2) => progress() ? stripLines(progress(), props.phrases, width2) : []} />
+        <Lines context={props.context} onPress={props.onPress} draw={(width2) => progress() ? stripLines(progress(), props.phrases, width2, props.look()) : []} />
       </box>
     </Show>;
 }
@@ -914,7 +990,12 @@ var index_default = Plugin.define({
 function setup(context) {
   const phrases = createPhrases(createT(languageFrom(process.env)));
   const rpc = context.client.rpc(Headway);
+  const delay = (seconds, fn) => {
+    const timer = setTimeout(() => guard("tui.timer", fn, void 0), seconds * 1e3);
+    return { cancel: () => clearTimeout(timer) };
+  };
   const feed = createFeed({
+    delay,
     async snapshot({ sessionID, directory }) {
       try {
         const answer = await rpc.snapshot({ sessionID }, { location: { directory } });
@@ -922,14 +1003,19 @@ function setup(context) {
       } catch (error) {
         return toFailure(error);
       }
-    },
-    delay(seconds, fn) {
-      const timer = setTimeout(() => guard("tui.timer", fn, void 0), seconds * 1e3);
-      return { cancel: () => clearTimeout(timer) };
     }
   });
   const [state, setState] = createSignal3(feed.state(), { equals: false });
-  const cleanups = [() => feed.close(), feed.onChange(() => void setState(feed.state()))];
+  const [beat, setBeat] = createSignal3(0);
+  const moments = createMoments({ delay, now: () => Date.now(), onFrame: () => void setBeat((n) => n + 1) });
+  const cleanups = [
+    () => feed.close(),
+    () => moments.close(),
+    feed.onChange(() => {
+      guard("tui.moments", () => moments.see(feed.state()), void 0);
+      setState(feed.state());
+    })
+  ];
   createRoot((dispose) => {
     cleanups.push(dispose);
     const sessionID = createMemo2(() => guard("tui.route", () => {
@@ -948,12 +1034,16 @@ function setup(context) {
     const now = state();
     return now.status !== "idle" && now.sessionID === sessionID ? now : { status: "loading", sessionID };
   };
+  const lookFor = (sessionID) => {
+    beat();
+    return moments.look(stateFor(sessionID));
+  };
   const toggle = () => guardAsync("tui.panel", () => {
     if (context.ui.panel.current()?.name === PANEL) context.ui.panel.close();
     else context.ui.panel.open(PANEL);
   });
   guard("tui.strip", () => {
-    context.ui.slot({ append: "session.composer.top", render: (input) => <Strip context={context} phrases={phrases} state={() => stateFor(input.sessionID)} onPress={toggle} /> });
+    context.ui.slot({ append: "session.composer.top", render: (input) => <Strip context={context} phrases={phrases} state={() => stateFor(input.sessionID)} look={() => lookFor(input.sessionID)} onPress={toggle} /> });
   }, void 0);
   guard("tui.sidebar", () => {
     context.ui.slot({ append: "sidebar.content", render: (input) => <Detail context={context} phrases={phrases} state={() => stateFor(input.sessionID)} /> });

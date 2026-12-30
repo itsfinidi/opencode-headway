@@ -55,6 +55,8 @@ function desktop(ins, profile, compositor, shots) {
     strip: () => texts(true),
     /** The app keeps what a closed panel last had: only what is on screen counts. */
     panel: () => texts(false),
+    /** What OpenCode itself says with these words, out of Headway: its label over the composer. */
+    outside: async (words) => (await ins.elements()).filter((each) => !each.path.includes("opencode-headway") && [each.text, each.label].some((said) => said?.includes(words))).map((each) => each.path),
     panelOpen: async () => (await texts(false)).some((text) => /^(Después|Hecho|Aún no hay plan|Headway no está.*|Leyendo el plan…)$/.test(text)),
     async open(id) {
       const button = (await ins.elements()).find((each) => (each.key ?? "").endsWith(`open-${id}`))
@@ -177,8 +179,8 @@ export async function withApps({ lang, shots, titles, monitor }, body) {
     await writeConfig(profile, { plugins: [pkg] })
     await profile.exec(CLI, ["service", "start"], { timeout: 60_000 })
     const api = server(profile)
-    const config = async ({ plugins = [pkg], cli }) => {
-      await writeConfig(profile, { plugins })
+    const config = async ({ plugins = [pkg], cli, experimental }) => {
+      await writeConfig(profile, { plugins, ...(experimental ? { experimental } : {}) })
       const file = join(profile.env.XDG_CONFIG_HOME, "opencode/cli.json")
       if (cli) writeFileSync(file, JSON.stringify(cli))
       else rmSync(file, { force: true })

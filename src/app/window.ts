@@ -1,6 +1,7 @@
 // Puts Headway together in one Desktop window. `index.ts` hands it the app's `ui` and `task`; a test, stand-ins.
 import { toLocal } from "../client/clock"
 import { createFeed, type Answer, type FeedState, type Target } from "../client/feed"
+import { createMoments } from "../client/moments"
 import { guard, guardAsync } from "../guard"
 import { createPhrases } from "../phrases"
 import { Headway, type Snapshot } from "../rpc"
@@ -26,6 +27,8 @@ function start(ctx: WindowContext, ui: Ui, task: Host["task"]): void {
   const i18n = ctx.GetService("I18n")
   const phrases = createPhrases((key, args) => i18n.T(key, args))
   const redraw = ctx.CreateSignal()
+  /** Only the strip: the panel stays as it is while the strip moves. */
+  const beat = ctx.CreateSignal()
   let closed = false
 
   const delay = (seconds: number, fn: () => void) => {
@@ -39,7 +42,11 @@ function start(ctx: WindowContext, ui: Ui, task: Host["task"]): void {
       return toAnswer(response)
     },
   })
-  feed.onChange(() => redraw.Fire())
+  const moments = createMoments({ delay, now: () => Date.now(), onFrame: () => beat.Fire() })
+  feed.onChange(() => {
+    guard("moments", () => moments.see(feed.state()), undefined)
+    redraw.Fire()
+  })
 
   const follow = () => guard("session", () => feed.open(toTarget(sessions.Routed())), undefined)
   sessions.RoutedChanged.Connect(follow)
@@ -55,6 +62,7 @@ function start(ctx: WindowContext, ui: Ui, task: Host["task"]): void {
   ctx.Disposing.Connect(() => {
     closed = true
     feed.close()
+    moments.close()
   })
 
   /** What is known of the session a view is drawn for. */
@@ -87,8 +95,8 @@ function start(ctx: WindowContext, ui: Ui, task: Host["task"]): void {
           const state = stateFor((props as { sessionId?: string }).sessionId)
           if (state.status !== "ready" || !state.progress.strip) return null
           const calm = view.reducedMotion
-          return view.Memo("strip", `${state.sessionID}:${redraw.Version()}:${calm}`, () => {
-            const drawn = strip(ui, state.progress, phrases, { onPress: toggle, calm, stale: state.stale })
+          return view.Memo("strip", `${state.sessionID}:${redraw.Version()}:${beat.Version()}:${calm}`, () => {
+            const drawn = strip(ui, state.progress, phrases, { onPress: toggle, calm, stale: state.stale, look: moments.look(state) })
             return drawn && ui.col({ w: "full", pb: 6 }, [drawn])
           })
         }, null),

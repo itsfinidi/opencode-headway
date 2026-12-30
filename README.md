@@ -63,7 +63,7 @@ A permission or a question stays marked until you answer, a subagent's too.
 <img width="400" alt="The strip with the plan finished: how long it took, 6 of 6 and six green segments" src="docs/screenshots/en/done.png">
 
 **How it ended**<br>
-Finished and in how long, paused, or stopped by an error.
+Finished and in how long, before the strip leaves; paused, or stopped by an error.
 
 </td>
 </tr>
@@ -134,7 +134,7 @@ To uninstall, write `remove` instead of `update`; for a local copy, remove its p
 
 #### The strip
 
-It appears when the session has a plan. It shows the task in hand and, beside it, what the agent is doing: the command it runs, the file it reads or edits, what it searches for. When something waits for you it says so in amber, and it counts the subagents at work. There is one segment per task: green when it is done, blue for the one in hand and grey for the rest; a plan with too many tasks to tell apart shows only the count. If the agent stops halfway you read **Paused**, or **Stopped by an error** when that was the reason. When you ask for something else, a finished plan leaves the strip, and an unfinished one stays as **Previous plan** while the agent works, until it goes back to it or writes another.
+It appears when the session has a plan. It shows the task in hand and, beside it, what the agent is doing: the command it runs, the file it reads or edits, what it searches for. When something waits for you it says so in amber, and it counts the subagents at work. There is one segment per task: green when it is done, blue for the one in hand and grey for the rest; a plan with too many tasks to tell apart shows only the count. If the agent stops halfway you read **Paused**, or **Stopped by an error** when that was the reason. When a task is finished, its segment fills and shines while the strip names it for a moment; with reduced motion in OpenCode Desktop, nothing moves. A few seconds after the last one the strip leaves, and the finished plan is still in the side panel. When you ask for something else, an unfinished plan stays as **Previous plan** while the agent works, until it goes back to it or writes another.
 
 #### The whole plan
 
@@ -167,7 +167,7 @@ The agent decides, so now and then it may skip the plan or finish two tasks at o
 <details>
 <summary><strong>Two lists at once</strong></summary>
 
-OpenCode shows the same list in its own way. In the terminal you can hide its list in the sidebar, in `~/.config/opencode/cli.json`:
+Headway keeps OpenCode from repeating the plan, so you see one bar. If you have turned on OpenCode's own `todowrite`, OpenCode shows that list too. In the terminal you can hide it from the sidebar, in `~/.config/opencode/cli.json`:
 
 ```json
 {
@@ -175,7 +175,7 @@ OpenCode shows the same list in its own way. In the terminal you can hide its li
 }
 ```
 
-In OpenCode Desktop, its small label with the task in hand stays while the agent works: a plugin can't remove it.
+In OpenCode Desktop, its small label with the task in hand goes away when you turn that list off: Headway then adds its own. In the terminal, a step where Headway's list is updated says "Cleared todos" when you open it: the plan is still there.
 
 </details>
 

@@ -15,12 +15,14 @@ const DESCRIPTION = `Create and update a todo list for the current session. The 
 - Mark items in_progress when you start them and completed as soon as they're actually done.
 - Only call it when the list changes.`
 
+// Not `todos`, as in OpenCode's own: from that field Desktop draws a label over the composer and the
+// terminal a list in the sidebar, which would say the same as Headway.
 const INPUT = {
   type: "object",
   additionalProperties: false,
-  required: ["todos"],
+  required: ["tasks"],
   properties: {
-    todos: {
+    tasks: {
       type: "array",
       description: "The updated todo list",
       items: {

@@ -63,7 +63,7 @@ Un permiso o una pregunta quedan marcados hasta que respondes, también los de u
 <img width="400" alt="La franja con el plan terminado: cuánto ha tardado, 6 de 6 y seis tramos verdes" src="docs/screenshots/es/done.png">
 
 **Cómo ha quedado**<br>
-Terminado y en cuánto tiempo, en pausa o parado por un error.
+Terminado y en cuánto tiempo, antes de que la franja se vaya; en pausa o parado por un error.
 
 </td>
 </tr>
@@ -134,7 +134,7 @@ Para desinstalarlo, escribe `remove` en vez de `update`; si es una copia local, 
 
 #### La franja
 
-Aparece cuando la sesión tiene un plan. Muestra la tarea actual y, a su lado, lo que hace el agente: el comando que ejecuta, el archivo que lee o edita, lo que busca. Cuando algo te espera lo dice en ámbar, y cuenta los subagentes que trabajan. Hay un tramo por tarea: verde si está hecha, azul la actual y gris las demás; un plan con demasiadas tareas para distinguirlas muestra solo la cuenta. Si el agente se detiene a medias verás **En pausa**, o **Se ha parado por un error** si ese fue el motivo. Cuando pides otra cosa, un plan terminado deja la franja, y uno sin terminar se queda como **Plan anterior** mientras el agente trabaja, hasta que lo retome o escriba otro.
+Aparece cuando la sesión tiene un plan. Muestra la tarea actual y, a su lado, lo que hace el agente: el comando que ejecuta, el archivo que lee o edita, lo que busca. Cuando algo te espera lo dice en ámbar, y cuenta los subagentes que trabajan. Hay un tramo por tarea: verde si está hecha, azul la actual y gris las demás; un plan con demasiadas tareas para distinguirlas muestra solo la cuenta. Si el agente se detiene a medias verás **En pausa**, o **Se ha parado por un error** si ese fue el motivo. Cuando termina una tarea, su tramo se rellena y brilla mientras la franja la nombra un momento; con el movimiento reducido en OpenCode Desktop, no se mueve nada. Unos segundos después de la última, la franja se va, y el plan terminado sigue en el panel lateral. Cuando pides otra cosa, un plan sin terminar se queda como **Plan anterior** mientras el agente trabaja, hasta que lo retome o escriba otro.
 
 #### El plan entero
 
@@ -167,7 +167,7 @@ El agente decide, así que alguna vez puede saltarse el plan o dar dos tareas po
 <details>
 <summary><strong>Dos listas a la vez</strong></summary>
 
-OpenCode muestra la misma lista a su manera. En la terminal puedes ocultar la suya de la barra lateral, en `~/.config/opencode/cli.json`:
+Headway evita que OpenCode repita el plan, así que ves una sola barra. Si has encendido la `todowrite` propia de OpenCode, OpenCode también muestra esa lista. En la terminal puedes ocultarla de la barra lateral, en `~/.config/opencode/cli.json`:
 
 ```json
 {
@@ -175,7 +175,7 @@ OpenCode muestra la misma lista a su manera. En la terminal puedes ocultar la su
 }
 ```
 
-En OpenCode Desktop, su etiqueta pequeña con la tarea actual sigue ahí mientras el agente trabaja: un plugin no puede quitarla.
+En OpenCode Desktop, su etiqueta pequeña con la tarea actual desaparece si apagas esa lista: entonces Headway añade la suya. En la terminal, un paso en el que se actualiza la lista de Headway dice «Cleared todos» al abrirlo: el plan sigue ahí.
 
 </details>
 
