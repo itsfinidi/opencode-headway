@@ -22,6 +22,13 @@ export const SCRIPTS = {
   agents: [list(D, N, P), child("sleeper", "Mirar qué librerías sirven")],
   sleeper: [["shell", { command: "npm run child", description: "x" }]],
   empty: [["todowrite", { todos: [] }]],
+  facts: [
+    list(N, P, P, P), ["shell", { command: "printf 1 > uno.js; printf 2 > dos.js", description: "x" }], ["shell", { command: "TOKEN=EXAMPLE-KEY npm test", description: "x" }],
+    list(D, N, P, P), ["shell", { command: "npm test 2>&1 | tail -3", description: "x" }], ["write", { path: "tres.js", content: "3\n" }],
+    list(D, D, N, P), ["write", { path: "tres.js", content: "4\n" }], ["shell", { command: "make check", description: "x" }],
+    list(D, D, D, N), ["write", { path: "tres.js", content: "5\n" }],
+    list(D, D, D, D), HOLD,
+  ],
   effects: [list(N, P, P), test, list(D, N, P), test, list(D, D, D), HOLD],
   away: [list(N, P), test, list(D, D)],
   nested: [list(N, P), child("middle", "Mirar cómo se entra")],

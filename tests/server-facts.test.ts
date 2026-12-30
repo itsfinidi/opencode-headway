@@ -75,7 +75,7 @@ test("the plan, the user's messages and what the agent does now", async () => {
 
 test("what was done during a task comes with it, the subagents' part too", async () => {
   const { facts, messages, sessions } = world()
-  const run = (command: string, at: number) => { const each = call("shell", { command }, at); Object.assign(each.state, { metadata: { exit: 0, status: "exited" } }); return each }
+  const run = (command: string, at: number) => { const each = call("shell", { command }, at); Object.assign(each.state, { metadata: { exit: 0, status: "completed" } }); return each }
   messages.root = [user("m1", 5), said("m2", 10, call("todowrite", list("A:in_progress", "B:pending"), 12)), said("m3", 20, call("write", { path: "/work/a.ts" }, 21)), said("m4", 30, run("npm test", 31)), said("m5", 40, call("todowrite", list("A:completed", "B:in_progress"), 41))]
   sessions.kid = { id: "kid", title: "x", parentID: "root", time: { created: 22, busy: 22, idle: 29 } }
   messages.kid = [said("k1", 23, call("write", { path: "/work/b.ts" }, 24))]

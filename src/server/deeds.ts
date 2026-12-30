@@ -7,6 +7,8 @@ import { toolsOf, type Message, type ToolPart } from "./context"
 const EDITS: ReadonlySet<string> = new Set(["edit", "write", "patch"])
 /** They only look, ask or keep the list; a subagent's own messages say what it did. Any other tool may run something. */
 const QUIET: ReadonlySet<string> = new Set([...EDITS, "read", "glob", "grep", "list", "todowrite", "webfetch", "websearch", "skill", "question", "subagent"])
+/** A finished command, as the agent's tool says it and as a command of the user's own does. */
+const ENDED: ReadonlySet<unknown> = new Set(["completed", "exited"])
 
 export function deedsOf(message: Message): Deed[] {
   const { created } = message.time
@@ -32,8 +34,8 @@ const startOf = ({ time }: ToolPart) => time.ran ?? time.created
 
 function checks(command: unknown, ended: { status?: unknown; exit?: unknown } | undefined, output: () => string): Check[] {
   if (typeof command !== "string") return []
-  // One that was stopped has no exit code of its own.
-  const found = checksOf(command, ended?.status === "exited" && typeof ended.exit === "number" ? ended.exit : undefined)
+  // One that was stopped or goes on has no exit code of its own.
+  const found = checksOf(command, ENDED.has(ended?.status) && typeof ended?.exit === "number" ? ended.exit : undefined)
   if (found.some((check) => check.result !== "ran")) return found
   const names = checksIn(command)
   // With more than one, a total is only told apart when its tool is named, and once.

@@ -453,6 +453,7 @@ function summaryOf(output, name = "") {
 // src/server/deeds.ts
 var EDITS = /* @__PURE__ */ new Set(["edit", "write", "patch"]);
 var QUIET = /* @__PURE__ */ new Set([...EDITS, "read", "glob", "grep", "list", "todowrite", "webfetch", "websearch", "skill", "question", "subagent"]);
+var ENDED = /* @__PURE__ */ new Set(["completed", "exited"]);
 function deedsOf(message) {
   const { created } = message.time;
   if (message.type === "shell") return [{ kind: "run", at: created, checks: checks(message.command, message, () => "") }];
@@ -472,7 +473,7 @@ function deedsOf(message) {
 var startOf = ({ time }) => time.ran ?? time.created;
 function checks(command, ended, output) {
   if (typeof command !== "string") return [];
-  const found = checksOf(command, ended?.status === "exited" && typeof ended.exit === "number" ? ended.exit : void 0);
+  const found = checksOf(command, ENDED.has(ended?.status) && typeof ended?.exit === "number" ? ended.exit : void 0);
   if (found.some((check) => check.result !== "ran")) return found;
   const names = checksIn(command);
   const known = names.filter((name) => names.length === 1 || hasOwnTotal(name) && names.filter((each) => each === name).length === 1);

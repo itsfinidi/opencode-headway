@@ -4,14 +4,14 @@ import { deedsOf } from "../src/server/deeds"
 
 const tool = (name: string, at: number, state: object) => ({ type: "tool", id: `c${at}`, name, time: { created: at - 1, ran: at, completed: at + 5 }, state: { status: "completed", input: {}, ...state } })
 const said = (content: unknown[], snapshot?: object) => ({ type: "assistant", id: "m", time: { created: 1 }, content, ...(snapshot ? { snapshot } : {}) }) as unknown as Message
-const shell = (at: number, command: string, metadata: object = { exit: 0, status: "exited" }) => tool("shell", at, { input: { command }, metadata })
+const shell = (at: number, command: string, metadata: object = { exit: 0, status: "completed" }) => tool("shell", at, { input: { command }, metadata })
 
 test("a command, with how it ended", () => {
   expect(deedsOf(said([shell(10, "npm test"), shell(12, "ls")]))).toEqual([
     { kind: "run", at: 10, checks: [{ name: "npm test", result: "ok" }] },
     { kind: "run", at: 12, checks: [] },
   ])
-  expect(deedsOf(said([shell(10, "npm test", { exit: 1, status: "exited" })]))).toMatchObject([{ checks: [{ result: "failed" }] }])
+  expect(deedsOf(said([shell(10, "npm test", { exit: 1, status: "completed" })]))).toMatchObject([{ checks: [{ result: "failed" }] }])
   // Left running, or stopped.
   for (const metadata of [{ status: "running", shellID: "x" }, { status: "timeout", exit: 124 }, {}]) expect(deedsOf(said([shell(10, "npm test", metadata)]))[0]).toMatchObject({ checks: [{ result: "ran" }] })
 })
@@ -50,7 +50,7 @@ test("a command of the user's own counts, and anything malformed does not", () =
 })
 
 test("when the exit code is another command's, the runner's own total is read", () => {
-  const cut = (command: string, text: string, exit = 0) => deedsOf(said([tool("shell", 10, { input: { command }, metadata: { exit, status: "exited" }, content: [{ type: "text", text }] })]))[0]
+  const cut = (command: string, text: string, exit = 0) => deedsOf(said([tool("shell", 10, { input: { command }, metadata: { exit, status: "completed" }, content: [{ type: "text", text }] })]))[0]
   expect(cut("npm test 2>&1 | tail -5", " Test Files  2 passed (2)\n      Tests  9 passed (9)")).toMatchObject({ checks: [{ name: "npm test", result: "ok" }] })
   expect(cut("npm test 2>&1 | tail -5", "      Tests  1 failed | 8 passed (9)")).toMatchObject({ checks: [{ result: "failed" }] })
   expect(cut("npm test 2>&1 | tail -5", "x")).toMatchObject({ checks: [{ result: "ran" }] })
