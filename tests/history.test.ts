@@ -76,5 +76,7 @@ test("a malformed list never throws and keeps what is usable", () => {
   expect(parseTasks("x")).toEqual([])
   expect(parseTasks(undefined)).toEqual([])
   expect(parseTasks({ todos: "A" })).toEqual([])
+  // Headway's own list, and what a model used to OpenCode's may send to it.
+  for (const key of ["tasks", "todos"]) expect(parseTasks({ [key]: [{ content: "A", status: "completed" }] })).toEqual([{ text: "A", status: "completed" }])
   expect(parseTasks({ todos: [null, { content: "" }, { content: "  " }, { content: 3 }, { content: "A", status: "raro" }] })).toEqual([{ text: "A", status: "pending" }])
 })

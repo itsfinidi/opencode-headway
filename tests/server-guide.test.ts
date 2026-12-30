@@ -41,13 +41,17 @@ test("without OpenCode's list, one with its name and shape is added", async () =
   expect(tool.name).toBe("todowrite")
   expect(tool.options).toEqual({ codemode: false })
   expect(tool.input).toMatchObject({
-    required: ["todos"],
-    properties: { todos: { type: "array", items: { required: ["content", "status"], properties: { status: { enum: ["pending", "in_progress", "completed", "cancelled"] } } } } },
+    required: ["tasks"],
+    properties: { tasks: { type: "array", items: { required: ["content", "status"], properties: { status: { enum: ["pending", "in_progress", "completed", "cancelled"] } } } } },
   })
-  const result = await tool.execute({ todos: [{ content: "A", status: "completed" }, { content: "B", status: "pending" }] }, { sessionID: "s", agent: "build", messageID: "m", id: "c" })
+  const result = await tool.execute({ tasks: [{ content: "A", status: "completed" }, { content: "B", status: "pending" }] }, { sessionID: "s", agent: "build", messageID: "m", id: "c" })
   expect(result).toEqual({ content: "1/2 completed" })
   // A rule that denies `todowrite` holds here as it does for OpenCode's own.
   expect(permissions).toEqual([{ sessionID: "s", agent: "build", source: { type: "tool", messageID: "m", id: "c" }, action: "todowrite", resources: ["*"], save: ["*"] }])
+})
+
+test("the list it adds has no `todos`, which is what OpenCode draws its own second bar from", async () => {
+  expect(JSON.stringify((await start()).added[0]!.input)).not.toContain("todos")
 })
 
 test("OpenCode's own list is left as it is", async () => {

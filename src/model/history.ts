@@ -2,11 +2,16 @@ import type { ListedTask, Plan, PlanUpdate, Task, TaskStatus } from "./types"
 
 const STATUSES: ReadonlySet<unknown> = new Set<TaskStatus>(["pending", "in_progress", "completed", "cancelled"])
 
+/** The list in a `todowrite` call's input: OpenCode's own has it under `todos` and the one Headway adds under `tasks`. */
+export function listOf(input: unknown): unknown[] | undefined {
+  if (typeof input !== "object" || input === null) return undefined
+  const { todos, tasks } = input as { todos?: unknown; tasks?: unknown }
+  return [todos, tasks].find(Array.isArray)
+}
+
 /** The usable tasks of a `todowrite` call's input. A status OpenCode does not have counts as pending, as in its own list. */
 export function parseTasks(input: unknown): ListedTask[] {
-  const todos = typeof input === "object" && input !== null ? (input as { todos?: unknown }).todos : undefined
-  if (!Array.isArray(todos)) return []
-  return todos.flatMap((todo: unknown) => {
+  return (listOf(input) ?? []).flatMap((todo: unknown) => {
     if (typeof todo !== "object" || todo === null) return []
     const { content, status } = todo as { content?: unknown; status?: unknown }
     if (typeof content !== "string" || content.trim() === "") return []

@@ -51,10 +51,13 @@ function describe(error) {
 
 // src/model/history.ts
 var STATUSES = /* @__PURE__ */ new Set(["pending", "in_progress", "completed", "cancelled"]);
+function listOf(input) {
+  if (typeof input !== "object" || input === null) return void 0;
+  const { todos, tasks } = input;
+  return [todos, tasks].find(Array.isArray);
+}
 function parseTasks(input) {
-  const todos = typeof input === "object" && input !== null ? input.todos : void 0;
-  if (!Array.isArray(todos)) return [];
-  return todos.flatMap((todo) => {
+  return (listOf(input) ?? []).flatMap((todo) => {
     if (typeof todo !== "object" || todo === null) return [];
     const { content, status } = todo;
     if (typeof content !== "string" || content.trim() === "") return [];
@@ -353,9 +356,9 @@ var DESCRIPTION = `Create and update a todo list for the current session. The us
 var INPUT = {
   type: "object",
   additionalProperties: false,
-  required: ["todos"],
+  required: ["tasks"],
   properties: {
-    todos: {
+    tasks: {
       type: "array",
       description: "The updated todo list",
       items: {
@@ -462,7 +465,7 @@ function startWatch(ctx, handlers) {
   const writing = /* @__PURE__ */ new Set();
   const worthKeeping = (type, data) => {
     const call = text(data.id) ?? "";
-    if (type === "session.tool.called" && Array.isArray(data.input?.todos)) writing.add(call);
+    if (type === "session.tool.called" && listOf(data.input)) writing.add(call);
     if (type === "session.tool.failed") writing.delete(call);
     return type === "session.compaction.started" || ENDS.has(type) || type === "session.tool.success" && writing.delete(call);
   };

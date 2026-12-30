@@ -97,7 +97,7 @@ test("it may also be compacted halfway: a session is read each time its plan is 
   await send("session.tool.called", { sessionID: "root", id: "c1", input: { todos: [] } })
   expect(remembered).toEqual([])
   await send("session.tool.success", { sessionID: "root", id: "c1" })
-  await send("session.tool.called", { sessionID: "root", id: "c2", input: { todos: [] } })
+  await send("session.tool.called", { sessionID: "root", id: "c2", input: { tasks: [] } })
   await send("session.tool.failed", { sessionID: "root", id: "c2" })
   expect(remembered).toEqual(["root"])
 })
