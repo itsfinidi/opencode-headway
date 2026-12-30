@@ -9,6 +9,8 @@ export interface ListedTask {
 export interface Rest {
   hidden: number
   done: number
+  /** Those in progress. */
+  active: number
   total: number
 }
 

@@ -128,10 +128,16 @@ test("agents: at work, waiting for you or done, with their last run's times", ()
 })
 
 test("tasks that don't fit still count: a plan is not done while one of them is left", () => {
-  const rest = { hidden: 3, done: 1, total: 2 }
+  const rest = { hidden: 3, done: 1, active: 0, total: 2 }
   const progress = buildProgress(facts({ updates: [{ ...u(10, "A:completed"), rest }] }))
   expect(progress).toMatchObject({ state: "working", done: 2, total: 3, more: 3 })
   expect(progress.current).toBeUndefined()
   expect(buildProgress(facts({ updates: [{ ...u(10, "A:completed"), rest: { ...rest, done: 2 } }] })).state).toBe("done")
   expect(buildProgress(facts())).not.toHaveProperty("more")
+})
+
+test("a task in progress that doesn't fit is not taken for the first one pending", () => {
+  const rest = { hidden: 1, done: 0, active: 1, total: 1 }
+  expect(buildProgress(facts({ updates: [{ ...u(10, "A:completed", "B:pending"), rest }] })).current).toBeUndefined()
+  expect(buildProgress(facts({ updates: [{ ...u(10, "A:in_progress"), rest }] })).current).toBe(0)
 })

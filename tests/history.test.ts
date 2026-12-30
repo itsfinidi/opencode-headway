@@ -75,10 +75,10 @@ test("a finished task keeps its time in later calls", () => {
 const parseTasks = (input: unknown) => parseList(input).tasks
 
 test("a list too long to show keeps its first 200 tasks and counts the others", () => {
-  const tasks = Array.from({ length: 205 }, (_, i) => ({ content: `T${i}`, status: i === 200 ? "completed" : i === 201 ? "cancelled" : "pending" }))
+  const tasks = Array.from({ length: 205 }, (_, i) => ({ content: `T${i}`, status: i === 200 ? "completed" : i === 201 ? "cancelled" : i === 202 ? "in_progress" : "pending" }))
   const list = parseList({ tasks })
   expect(list.tasks).toHaveLength(200)
-  expect(list.rest).toEqual({ hidden: 5, done: 1, total: 4 })
+  expect(list.rest).toEqual({ hidden: 5, done: 1, active: 1, total: 4 })
   expect(parseList({ tasks: tasks.slice(0, 200) }).rest).toBeUndefined()
 })
 

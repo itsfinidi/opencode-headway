@@ -68,7 +68,7 @@ function listOf(input) {
 }
 function parseList(input) {
   const tasks = [];
-  const rest = { hidden: 0, done: 0, total: 0 };
+  const rest = { hidden: 0, done: 0, active: 0, total: 0 };
   for (const todo of listOf(input) ?? []) {
     if (typeof todo !== "object" || todo === null) continue;
     const { content, status } = todo;
@@ -80,6 +80,7 @@ function parseList(input) {
       rest.hidden++;
       if (known !== "cancelled") rest.total++;
       if (known === "completed") rest.done++;
+      if (known === "in_progress") rest.active++;
     }
   }
   return rest.hidden > 0 ? { tasks, rest } : { tasks };
@@ -139,7 +140,7 @@ function buildProgress(facts) {
     return progress;
   }
   const inHand = tasks.findIndex((task) => task.status === "in_progress");
-  const current = inHand !== -1 ? inHand : tasks.findIndex((task) => task.status === "pending");
+  const current = inHand !== -1 || rest?.active ? inHand : tasks.findIndex((task) => task.status === "pending");
   if (current !== -1) progress.current = current;
   if (state === "working" && facts.action) progress.action = facts.action;
   return progress;
@@ -186,6 +187,11 @@ var VERBS = new Set(
 );
 var RUNNERS = /* @__PURE__ */ new Set(["run", "exec", "dlx", "compose"]);
 var INTERPRETERS = new Set("node bun deno tsx ts-node python python3 ruby php perl sh bash zsh".split(" "));
+var KNOWN = /* @__PURE__ */ new Set([
+  ...VERBS,
+  ...INTERPRETERS,
+  ..."awk bat bc cat chmod chown clang cmake column convert cp curl cut date dd df diff dig du echo eslint expr fd file find gcc gofmt grep gunzip gzip head hyperfine jest join jq kill less ln ls lsof mktemp mkdir mocha mv mypy mysql mysqldump nc nl openssl oxlint paste ping pgrep pkill playwright prettier printf ps psql pwd pyright pytest read readlink realpath redis-cli rg rm rmdir rsync ruff scp sed seq sha256sum shellcheck sleep sort sqlite3 ssh stat strings stylelint sudo tac tail tar tee test touch tr tree tsc umask uniq unzip vault vim vitest wait watch wc wget which whoami xargs xxd yq zip".split(" ")
+]);
 var SETUP = /* @__PURE__ */ new Set(["cd", "pushd", "export", "unset", "set", "source", "."]);
 var WRAPPERS = /* @__PURE__ */ new Set(["env", "time", "timeout", "command", "exec", "nohup"]);
 var KEYWORDS = /* @__PURE__ */ new Set(["if", "then", "else", "elif", "fi", "for", "while", "until", "do", "done", "case", "esac", "select", "function"]);
@@ -195,6 +201,7 @@ var SCRIPT = /^[\w.-]{1,40}\.(?:[cm]?[jt]sx?|py|rb|php|pl|sh)$/;
 var ASSIGNMENT = /^[A-Za-z_]\w*\+?=/;
 function split(command) {
   const text2 = command.slice(0, MAX_LENGTH);
+  let whole = text2.length === command.length;
   const parts = [];
   let part = { joint: "", words: [] };
   let word = "";
@@ -214,56 +221,85 @@ function split(command) {
     const char = text2[i];
     const next = text2[i + 1];
     const inside = open.at(-1);
+    const take = (length) => {
+      word += text2.slice(i, i + length);
+      i += length - 1;
+    };
     if (inside === "'") {
       if (char === "'") open.pop();
-      word += char;
+      take(1);
     } else if (char === "\\") {
-      if (next !== "\n") word += char + (next ?? "");
-      i++;
-    } else if (char === inside) {
+      if (inside === '"' && next === '"' && /["\s=][A-Za-z]:\\[^"]*$|^"?[A-Za-z]:\\[^"]*$/.test(word.slice(-300))) whole = false;
+      if (next === "\n") i++;
+      else take(2);
+    } else if (inside === "$'") {
+      if (char === "'") open.pop();
+      take(1);
+    } else if (inside === "))" ? text2.startsWith("))", i) : char === inside) {
       open.pop();
-      word += char;
+      take(inside.length);
+    } else if (text2.startsWith("$((", i)) {
+      open.push("))");
+      take(3);
     } else if (char === "$" && (next === "(" || next === "{")) {
       open.push(next === "(" ? ")" : "}");
-      word += char + next;
-      i++;
-    } else if (char === "`" || inside !== '"' && (char === '"' || char === "'" || char === "(")) {
+      take(2);
+    } else if (char === "$" && next === "'" && inside !== '"') {
+      open.push("$'");
+      take(2);
+    } else if (char === "`") {
+      open.push("`");
+      take(1);
+    } else if (inside !== '"' && (char === '"' || char === "'" || char === "(")) {
       open.push(char === "(" ? ")" : char);
-      word += char;
-    } else if (inside !== void 0) word += char;
-    else if (char === "\n") {
-      endPart(";");
-      for (const end of documents.splice(0)) i = after(text2, i, end);
-    } else if (/\s/.test(char)) endWord();
+      take(1);
+    } else if ((inside === void 0 || inside === ")" || inside === "`") && text2.startsWith("<<", i)) {
+      if (text2[i + 2] === "<") {
+        i += 2;
+        if (inside === void 0) endWord();
+        continue;
+      }
+      const found = /^<<(-?)[ \t]*(?:'([^'\n]+)'|"([^"\n]+)"|((?:\\?[\w.+-])+))/.exec(text2.slice(i, i + 200));
+      if (found) documents.push({ end: found[2] ?? found[3] ?? found[4].replaceAll("\\", ""), tabs: found[1] === "-" });
+      else whole = false;
+      if (inside === void 0) endWord();
+      i += (found?.[0].length ?? 2) - 1;
+    } else if (char === "\n" && (inside === void 0 || inside === ")" || inside === "`")) {
+      if (inside === void 0) endPart(";");
+      else word += char;
+      for (const document of documents.splice(0)) {
+        const end = after(text2, i, document);
+        if (end === void 0) whole = false;
+        i = end ?? text2.length;
+      }
+    } else if (inside !== void 0) take(1);
+    else if (/\s/.test(char)) endWord();
     else if (char === "#" && word === "") i = lineEnd(text2, i) - 1;
-    else if (char === "<" && next === "<" && text2[i + 2] !== "<") {
-      const [all, end] = /^<<-?\s*["']?([^\s"';&|<>]*)["']?/.exec(text2.slice(i, i + 100));
-      endWord();
-      documents.push(end);
-      i += all.length - 1;
-    } else if (char === ";") endPart(";");
-    else if (char === "&" && next !== "&" && (word.endsWith(">") || word.endsWith("<") || next === ">")) word += char;
+    else if (char === ";") endPart(";");
+    else if (char === "&" && next !== "&" && (word.endsWith(">") || word.endsWith("<") || next === ">")) take(1);
     else if (char === "&" || char === "|") {
       const twice = next === char;
       endPart(twice ? char + char : char);
       if (twice || next === "&") i++;
-    } else word += char;
+    } else take(1);
   }
+  if (open.length > 0 || documents.length > 0) whole = false;
   endPart(";");
   if (part.joint === "&") parts.push(part);
-  return parts;
+  return { parts, whole };
 }
 var lineEnd = (text2, from) => {
   const end = text2.indexOf("\n", from);
   return end === -1 ? text2.length : end;
 };
-function after(text2, at, end) {
+function after(text2, at, { end, tabs }) {
   for (let from = at + 1; from < text2.length; ) {
     const to = lineEnd(text2, from);
-    if (text2.slice(from, to).trim() === end) return to;
+    const line = text2.slice(from, to);
+    if ((tabs ? line.replace(/^\t+/, "") : line) === end) return to - 1;
     from = to + 1;
   }
-  return text2.length;
+  return void 0;
 }
 function bare(words) {
   const rest = [...words];
@@ -296,9 +332,12 @@ function partName({ words }) {
   return said.join(" ");
 }
 function commandName(command) {
-  const parts = split(command);
+  const { parts, whole } = split(command);
   const main = parts.find((part) => !isSetup(part)) ?? parts.find(({ words }) => bare(words).length > 0);
-  return main ? partName(main) : "";
+  if (!main) return "";
+  const [program] = bare(main.words);
+  const first = main === parts[0] && program === main.words[0];
+  return first || whole && KNOWN.has(last(program)) ? partName(main) : "";
 }
 
 // src/model/action.ts
@@ -328,9 +367,13 @@ function shorten(field, value) {
   if (field === "url") return site(value) ?? "";
   return value;
 }
-var site = (address) => /^[a-z][a-z0-9+.-]*:\/\/(?:[^/?#]*@)?([^/?#@]+)/i.exec(address)?.[1];
-function describeRequest(action, resource) {
-  const what = resource === void 0 ? "" : action === "shell" || action === "bash" ? commandName(resource) : site(resource) ?? resource;
+function site(address) {
+  const [, host = "", rest = ""] = /^\s*(?:[a-z][a-z0-9+.-]*:\/\/)?(?:[^/?#\s]*@)?([^/?#\s]*)(.*)/is.exec(address) ?? [];
+  if (!/^(?:localhost|[\w-]+(?:\.[\w-]+)+)(?::\d{1,5})?$/.test(host)) return void 0;
+  return rest.includes("@") && (host.includes(":") || !host.includes(".")) ? void 0 : host;
+}
+function describeRequest(action, resource = "") {
+  const what = action === "shell" || action === "bash" ? commandName(resource) : action === "webfetch" || resource.includes("://") ? site(resource) ?? "" : resource.split("?")[0];
   return oneLine(`${action} ${what}`, MAX_DETAIL);
 }
 
@@ -592,7 +635,7 @@ var TYPES = [
   "form.cancelled"
 ];
 var ENDS = /* @__PURE__ */ new Set(["session.execution.succeeded", "session.execution.failed", "session.execution.interrupted"]);
-var KNOWN = new Set(TYPES);
+var KNOWN2 = new Set(TYPES);
 function startWatch(ctx, handlers) {
   const controller = new AbortController();
   const { signal } = controller;
@@ -615,7 +658,7 @@ function startWatch(ctx, handlers) {
     return type === "session.compaction.started" || ENDS.has(type) || type === "session.tool.success" && writing.delete(call);
   };
   const take = ({ type, data = {}, location }) => {
-    if (!KNOWN.has(type)) return;
+    if (!KNOWN2.has(type)) return;
     const sessionID = text(data.sessionID) ?? text(data.form?.sessionID);
     if (sessionID === void 0) return;
     const known = handlers.above(sessionID);
