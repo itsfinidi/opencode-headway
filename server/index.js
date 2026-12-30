@@ -59,12 +59,13 @@ function describe(error) {
 
 // src/model/deeds.ts
 var MAX_CHECKS = 3;
-function withFacts(tasks, deeds, partial = false) {
+function withFacts(tasks, deeds, partial = false, shared = []) {
   const ordered = deeds.toSorted((a, b) => a.at - b.at);
   return tasks.map((task) => {
     const { status, start, end } = task;
     if (status !== "completed" || start === void 0 || end === void 0) return task;
     if (tasks.some((other) => other !== task && other.start !== void 0 && other.start < end && (other.end ?? Infinity) > start)) return task;
+    if (shared.some(({ from, to }) => from < end && to > start)) return task;
     const facts = factsOf(ordered.filter(({ at }) => at > start && at <= end), ordered, partial);
     return facts ? { ...task, facts } : task;
   });
@@ -148,7 +149,9 @@ function buildPlan(updates, stops) {
     }
     const before = plan && match(plan.tasks, update.tasks);
     const tasks = update.tasks.map((task, index) => advance(before?.[index], task, update.at, stops));
-    plan = { startedAt: before && plan ? plan.startedAt : update.at, updatedAt: update.at, tasks, ...update.rest ? { rest: update.rest } : {} };
+    const inHand = plan ? plan.tasks.filter((task) => task.status === "in_progress").length + (plan.rest?.active ?? 0) : 0;
+    const shared = !plan || !before ? [] : inHand > 1 ? [...plan.shared, { from: plan.updatedAt, to: update.at }] : plan.shared;
+    plan = { shared, startedAt: before && plan ? plan.startedAt : update.at, updatedAt: update.at, tasks, ...update.rest ? { rest: update.rest } : {} };
   }
   return plan;
 }
@@ -187,7 +190,7 @@ function buildProgress(facts) {
   const total = tasks.filter((task) => task.status !== "cancelled").length + (rest?.total ?? 0);
   const done = tasks.filter((task) => task.status === "completed").length + (rest?.done ?? 0);
   const { state, strip } = stateOf(facts, plan, done === total);
-  const progress = { state, strip: strip && total > 0, title, tasks: withFacts(tasks, facts.deeds, facts.partial), done, total, agents, waits };
+  const progress = { state, strip: strip && total > 0, title, tasks: withFacts(tasks, facts.deeds, facts.partial, plan.shared), done, total, agents, waits };
   if (rest) progress.more = rest.hidden;
   if (state === "done") {
     if (!stoppedBetween(stops, plan.startedAt, plan.updatedAt)) progress.ms = plan.updatedAt - plan.startedAt;
@@ -269,6 +272,7 @@ function summaryOf(output, name, cut = false) {
 
 // src/model/command.ts
 var MAX_LENGTH2 = 1e5;
+var MAX_PARTS = 200;
 var VERBS = new Set(
   "npm pnpm yarn bun bunx npx pnpx git gh docker podman kubectl helm cargo rustup go make just task mvn gradle gradlew mvnw dotnet pip pip3 uv uvx poetry pipenv hatch tox nox deno composer bundle rake mix swift flutter dart terraform ansible systemctl brew apt pacman dnf turbo nx".split(" ")
 );
@@ -370,7 +374,7 @@ function split(command) {
       if (twice || next === "&") i++;
     } else take(1);
   }
-  if (open.length > 0 || documents.length > 0) whole = false;
+  if (open.length > 0 || documents.length > 0 || parts.length > MAX_PARTS) whole = false;
   endPart(";");
   if (part.joint === "&") parts.push(part);
   return { parts, whole };
@@ -428,29 +432,57 @@ function commandName(command) {
 }
 var CHECK = /(?:^|[ :_.-])(?:tests?|checks?|lint|typecheck|build|verify|vet|clippy|tsc|vitest|jest|mocha|ava|pytest|unittest|eslint|biome|oxlint|stylelint|ruff|mypy|pyright|flake8|pylint|playwright|cypress|phpunit|phpstan|pest|rspec|rubocop|shellcheck|ctest|e2e|spec)(?:$|[ :_.-])/;
 var NO_CHECK = /^(?:test|git)(?: |$)/;
-var ASIDE = /* @__PURE__ */ new Set(["--version", "-V", "--help", "-h", "--init", "--dry-run", "--collect-only", "install", "codegen", "show-report"]);
+var ASIDE = /* @__PURE__ */ new Set([
+  "--version",
+  "-V",
+  "--help",
+  "-h",
+  "--init",
+  "--dry-run",
+  "--collect-only",
+  "--co",
+  "--list",
+  "--list-tests",
+  "--listTests",
+  "--no-run",
+  "--showConfig",
+  "--show-config",
+  "install",
+  "codegen",
+  "show-report",
+  // It goes well too when there is no such script.
+  "--if-present"
+]);
+var ASIDE_OF = [
+  [/\btsc$/, /* @__PURE__ */ new Set(["-v"])],
+  [/\bvitest$/, /* @__PURE__ */ new Set(["list", "init"])],
+  [/\bruff$/, /* @__PURE__ */ new Set(["clean", "rule", "config", "linter", "server", "version"])]
+];
 var checkName = (part) => {
   const name = partName(part);
   if (!CHECK.test(name) || NO_CHECK.test(name) || part.words.some((word) => ASIDE.has(word))) return void 0;
+  if (ASIDE_OF.some(([tool, words]) => tool.test(name) && part.words.some((word) => words.has(word)))) return void 0;
   if (/\bruff$/.test(name) && part.words.includes("format") && !part.words.some((word) => word === "--check" || word === "--diff")) return void 0;
   return name;
 };
 var OPENS = /* @__PURE__ */ new Set(["if", "for", "while", "until", "case", "select", "function", "{"]);
+var LEADS = /* @__PURE__ */ new Set(["do", "then", "else"]);
 var CLOSES = /* @__PURE__ */ new Set(["fi", "done", "esac", "}"]);
 function blocks(parts) {
   let depth = 0;
   return parts.map(({ words }) => {
-    const [first = ""] = words;
+    const at = words.findIndex((word) => !LEADS.has(word));
+    const first = words[at] ?? "";
     const inside = depth > 0;
     if (CLOSES.has(first)) depth = Math.max(0, depth - 1);
-    else if (OPENS.has(first) || words.at(-1) === "{") depth++;
+    else if (OPENS.has(first) || words.slice(0, 3).includes("{")) depth++;
     return inside || depth > 0;
   });
 }
 var NESTED = /\$\(|`/;
 var firstWord = ({ words }) => bare(words)[0] ?? "";
 var stopsOnError = ({ words }) => words[0] === "set" && words.some((word) => /^-[a-z]*e/.test(word) || word === "errexit");
-var NO_FOLDER = /(?:^|[\s:])cd: /m;
+var NO_FOLDER = /(?:^|[\s:])cd: |^Set-Location: /m;
 var wasStopped = (exit) => exit === 124 || exit >= 128;
 var neverRan = (exit) => exit >= 125 && exit <= 127;
 function checksOf(command, exit, output) {
@@ -461,13 +493,12 @@ function checksOf(command, exit, output) {
   }
   const block = blocks(parts);
   const fine = exit === 0;
-  const harmless = (part, cd) => {
+  const harmless = (part) => {
     const first = firstWord(part);
-    if (first === "cd") return cd && !part.words.some((word) => word.includes(">"));
+    if (first === "cd") return moved && !part.words.some((word) => word.includes(">"));
     return ["", "set", "export", "unset", "echo", "true"].includes(first) && !part.words.some((word) => NESTED.test(word));
   };
-  const noFolder = output !== void 0 && NO_FOLDER.test(output);
-  const moved = output !== void 0 && !noFolder;
+  const moved = output !== void 0 && !NO_FOLDER.test(output) && /\S.*\n\s*\S/.test(output);
   const reachable = [];
   let strict = false;
   let open = true;
@@ -476,14 +507,14 @@ function checksOf(command, exit, output) {
     if (stopsOnError(part)) strict = true;
     const exits = part.words.findIndex((word) => word === "exit" || word === "return");
     if (exits !== -1 && !(fine && /^[1-9]/.test(part.words[exits + 1] ?? "")) || ["eval", "trap"].includes(firstWord(part))) open = false;
-    if (strict && !fine && !harmless(part, !noFolder)) open = false;
+    if (strict && !fine && !harmless(part)) open = false;
   }
   const start = Math.max(0, parts.findLastIndex(({ joint }) => joint === ";" || joint === "&"));
   const final = parts.slice(start);
   const straight = final.every(({ joint }, i) => i === 0 || joint === "&&");
   const spoken = exit !== void 0 && straight && reachable[start] === true && !block[start];
   const main = final.filter((part) => !isSetup(part));
-  const blamed = spoken && !fine && main.every((part) => checkName(part) !== void 0) && final.every((part) => !isSetup(part) || harmless(part, !noFolder));
+  const blamed = spoken && !fine && main.every((part) => checkName(part) !== void 0) && final.every((part) => !isSetup(part) || harmless(part));
   return parts.flatMap((part, i) => {
     const name = checkName(part);
     if (name === void 0 || block[i] || !reachable[i]) return [];
@@ -498,7 +529,7 @@ function checksOf(command, exit, output) {
     const from = parts.findLastIndex(({ joint }, at) => at <= i && (joint === ";" || joint === "&" || at === 0));
     const before = parts.slice(from, i + 1);
     if (before.some(({ joint }, at) => at > 0 && joint === "||")) return [];
-    const sure = before.every(({ joint }, at) => at === 0 || joint === "|") || fine && from === start && final.every(({ joint }) => joint !== "||") || before.every((each, at) => at === before.length - 1 || before[at + 1].joint === "|" || harmless(each, moved));
+    const sure = before.every(({ joint }, at) => at === 0 || joint === "|") || fine && from === start && final.every(({ joint }) => joint !== "||") || before.every((each, at) => at === before.length - 1 || before[at + 1].joint === "|" || harmless(each));
     return sure ? [{ name, result: "ran" }] : [];
   });
 }
@@ -521,6 +552,7 @@ function hasNoTotal(part) {
   if (runnerOf(first) !== -1) return true;
   return INTERPRETERS.has(first) && words.slice(1, 3).some((word) => /^-[ce]?$/.test(word)) && !has(/subprocess|exec|spawn|system/);
 }
+var NO_TOTAL = /\b(?:eslint|biome|oxlint|stylelint|shellcheck|pyright|flake8|pylint|rubocop)$/;
 var ENDS = /* @__PURE__ */ new Set(["tail", "cat", "tee", "cut"]);
 var FILTERS = /* @__PURE__ */ new Set(["head", "grep", "egrep", "rg", "sed", "awk", "tr", "sort", "uniq", "less"]);
 function totalsIn(command) {
@@ -544,6 +576,7 @@ function totalsIn(command) {
   }
   if (found.length < 2) return found;
   const runners = found.map(({ name }) => runnerOf(name));
+  if (found.some(({ name }, i) => runners[i] === -1 && !NO_TOTAL.test(name))) return [];
   return found.filter((_, i) => runners[i] !== -1 && runners.indexOf(runners[i]) === runners.lastIndexOf(runners[i]));
 }
 
@@ -596,7 +629,9 @@ var QUIET = /* @__PURE__ */ new Set([...EDITS, "read", "glob", "grep", "list", "
 var ENDED = /* @__PURE__ */ new Set(["completed", "exited"]);
 function deedsOf(message) {
   const { created } = message.time;
-  if (message.type === "shell") return [{ kind: "run", at: created, checks: checks(message.command, message) }];
+  const { output, truncated } = message.output ?? {};
+  const written = typeof output === "string" && truncated !== true ? output : void 0;
+  if (message.type === "shell") return [{ kind: "run", at: created, checks: checks(message.command, message, written) }];
   const tools = toolsOf(message);
   const edits = tools.filter((tool) => EDITS.has(tool.name) && tool.state.status === "completed");
   const runs = tools.filter((tool) => !QUIET.has(tool.name) && STARTED.has(tool.state.status)).map((tool) => ({
@@ -605,11 +640,11 @@ function deedsOf(message) {
     checks: tool.name === "shell" && tool.state.status === "completed" ? checks(tool.state.input?.command, tool.state.metadata, said(tool)) : []
   }));
   const seen = strings(message.snapshot?.files);
-  const written = edits.flatMap(edited);
-  const files = seen.length > 0 ? seen : written;
+  const changed = edits.flatMap(edited);
+  const files = seen.length > 0 ? seen : changed;
   if (files.length === 0) return runs;
   const at = Math.max(created, ...edits.map(startOf));
-  const others = seen.every((file) => written.some((each) => isSame(file, each))) ? [] : runs.filter((run) => run.checks.length === 0);
+  const others = seen.every((file) => changed.some((each) => isSame(file, each))) ? [] : runs.filter((run) => run.checks.length === 0);
   if (others.length === 0) return [{ kind: "change", at, files }, ...runs];
   return [{ kind: "change", at: Math.max(at, ...others.map((run) => run.at)), files, loose: true }, ...runs];
 }
@@ -938,13 +973,13 @@ function startWatch(ctx, handlers) {
       sessionID,
       setTimeout(() => {
         timers.delete(sessionID);
-        const late = Date.now() - (latest.get(sessionID) ?? 0) < STORED_MS;
+        const since = Date.now() - (latest.get(sessionID) ?? 0);
+        const late = since >= 0 && since < STORED_MS;
         if (late) wait(sessionID);
         else latest.delete(sessionID);
         guard("server.notify", () => {
-          const parent = parents.get(sessionID);
-          if (parent !== void 0) handlers.born(parent);
-          if (news.has(sessionID)) handlers.touch(sessionID);
+          for (const parent of new Set(parents.values())) handlers.born(parent);
+          for (const id of news) handlers.touch(id);
           if (!late) {
             parents.delete(sessionID);
             news.delete(sessionID);

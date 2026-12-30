@@ -13,7 +13,9 @@ const ENDED: ReadonlySet<unknown> = new Set(["completed", "exited"])
 export function deedsOf(message: Message): Deed[] {
   const { created } = message.time
   // A command of the user's own.
-  if (message.type === "shell") return [{ kind: "run", at: created, checks: checks(message.command, message) }]
+  const { output, truncated } = message.output ?? {}
+  const written = typeof output === "string" && truncated !== true ? output : undefined
+  if (message.type === "shell") return [{ kind: "run", at: created, checks: checks(message.command, message, written) }]
   const tools = toolsOf(message)
   const edits = tools.filter((tool) => EDITS.has(tool.name) && tool.state.status === "completed")
   // One that goes on or was interrupted has checked nothing yet, but something was run.
@@ -24,12 +26,12 @@ export function deedsOf(message: Message): Deed[] {
   }))
   // OpenCode's own count of a step has also what its commands changed.
   const seen = strings(message.snapshot?.files)
-  const written = edits.flatMap(edited)
-  const files = seen.length > 0 ? seen : written
+  const changed = edits.flatMap(edited)
+  const files = seen.length > 0 ? seen : changed
   if (files.length === 0) return runs
   const at = Math.max(created, ...edits.map(startOf))
   // A command that changed some may have done it before, between or after anything else. A check is taken to come after.
-  const others = seen.every((file) => written.some((each) => isSame(file, each))) ? [] : runs.filter((run) => run.checks.length === 0)
+  const others = seen.every((file) => changed.some((each) => isSame(file, each))) ? [] : runs.filter((run) => run.checks.length === 0)
   if (others.length === 0) return [{ kind: "change", at, files }, ...runs]
   return [{ kind: "change", at: Math.max(at, ...others.map((run) => run.at)), files, loose: true }, ...runs]
 }

@@ -6,6 +6,8 @@ import type { Check } from "./types"
 
 /** Longer commands are read up to here. */
 const MAX_LENGTH = 100_000
+/** A line with more commands than this is not worth following to its end. */
+const MAX_PARTS = 200
 
 /** Programs whose first word says what they do. */
 const VERBS: ReadonlySet<string> = new Set(
@@ -137,7 +139,7 @@ export function split(command: string): Line {
       if (twice || next === "&") i++
     } else take(1)
   }
-  if (open.length > 0 || documents.length > 0) whole = false
+  if (open.length > 0 || documents.length > 0 || parts.length > MAX_PARTS) whole = false
   endPart(";")
   // `npm test &` leaves it running: what follows, even nothing, does not wait for it.
   if (part.joint === "&") parts.push(part)
@@ -214,28 +216,42 @@ const CHECK = /(?:^|[ :_.-])(?:tests?|checks?|lint|typecheck|build|verify|vet|cl
 /** `test -f x` asks about a file, and `git check-ignore` about a path. */
 const NO_CHECK = /^(?:test|git)(?: |$)/
 /** Asked for this, a tool checks nothing. */
-const ASIDE: ReadonlySet<string> = new Set(["--version", "-V", "--help", "-h", "--init", "--dry-run", "--collect-only", "install", "codegen", "show-report"])
+const ASIDE: ReadonlySet<string> = new Set(["--version", "-V", "--help", "-h", "--init", "--dry-run", "--collect-only", "--co", "--list", "--list-tests", "--listTests", "--no-run", "--showConfig", "--show-config", "install", "codegen", "show-report",
+  // It goes well too when there is no such script.
+  "--if-present",
+])
+/** The same, for one tool only: `pytest -v` does check. */
+const ASIDE_OF: readonly [RegExp, ReadonlySet<string>][] = [
+  [/\btsc$/, new Set(["-v"])],
+  [/\bvitest$/, new Set(["list", "init"])],
+  [/\bruff$/, new Set(["clean", "rule", "config", "linter", "server", "version"])],
+]
 
 const checkName = (part: Part) => {
   const name = partName(part)
   if (!CHECK.test(name) || NO_CHECK.test(name) || part.words.some((word) => ASIDE.has(word))) return undefined
+  if (ASIDE_OF.some(([tool, words]) => tool.test(name) && part.words.some((word) => words.has(word)))) return undefined
   // It rewrites the files, unless it is told only to look.
   if (/\bruff$/.test(name) && part.words.includes("format") && !part.words.some((word) => word === "--check" || word === "--diff")) return undefined
   return name
 }
 
 const OPENS: ReadonlySet<string> = new Set(["if", "for", "while", "until", "case", "select", "function", "{"])
+/** They go before another command of the same block. */
+const LEADS: ReadonlySet<string> = new Set(["do", "then", "else"])
 const CLOSES: ReadonlySet<string> = new Set(["fi", "done", "esac", "}"])
 
 /** Which parts are in an `if`, a loop or a function: they may run many times or never. */
 function blocks(parts: readonly Part[]): boolean[] {
   let depth = 0
   return parts.map(({ words }) => {
-    const [first = ""] = words
+    // `do if x`
+    const at = words.findIndex((word) => !LEADS.has(word))
+    const first = words[at] ?? ""
     const inside = depth > 0
     if (CLOSES.has(first)) depth = Math.max(0, depth - 1)
-    // `f() {`
-    else if (OPENS.has(first) || words.at(-1) === "{") depth++
+    // `f() {`, and what follows in the same line.
+    else if (OPENS.has(first) || words.slice(0, 3).includes("{")) depth++
     return inside || depth > 0
   })
 }
@@ -244,7 +260,7 @@ const NESTED = /\$\(|`/
 const firstWord = ({ words }: Part) => bare(words)[0] ?? ""
 const stopsOnError = ({ words }: Part) => words[0] === "set" && words.some((word) => /^-[a-z]*e/.test(word) || word === "errexit")
 /** What a shell writes when there is no such folder. */
-const NO_FOLDER = /(?:^|[\s:])cd: /m
+const NO_FOLDER = /(?:^|[\s:])cd: |^Set-Location: /m
 
 /** 124 is `timeout`'s, and from 128 on something else stopped it. */
 const wasStopped = (exit: number) => exit === 124 || exit >= 128
@@ -265,13 +281,13 @@ export function checksOf(command: string, exit?: number, output?: string): Check
   const block = blocks(parts)
   const fine = exit === 0
   /** Whether it can't have failed. Of `cd` it is known by what was written. */
-  const harmless = (part: Part, cd: boolean) => {
+  const harmless = (part: Part) => {
     const first = firstWord(part)
-    if (first === "cd") return cd && !part.words.some((word) => word.includes(">"))
+    if (first === "cd") return moved && !part.words.some((word) => word.includes(">"))
     return ["", "set", "export", "unset", "echo", "true"].includes(first) && !part.words.some((word) => NESTED.test(word))
   }
-  const noFolder = output !== undefined && NO_FOLDER.test(output)
-  const moved = output !== undefined && !noFolder
+  // Other shells say it in the user's language, in one line and with nothing after it. A check that fails says more.
+  const moved = output !== undefined && !NO_FOLDER.test(output) && /\S.*\n\s*\S/.test(output)
 
   /** For each: whether nothing before its `;` can have ended the whole command. */
   const reachable: boolean[] = []
@@ -284,7 +300,7 @@ export function checksOf(command: string, exit?: number, output?: string): Check
     // `exit 1` is not what ended one that went well. It may come after a `then`.
     const exits = part.words.findIndex((word) => word === "exit" || word === "return")
     if ((exits !== -1 && !(fine && /^[1-9]/.test(part.words[exits + 1] ?? ""))) || ["eval", "trap"].includes(firstWord(part))) open = false
-    if (strict && !fine && !harmless(part, !noFolder)) open = false
+    if (strict && !fine && !harmless(part)) open = false
   }
 
   const start = Math.max(0, parts.findLastIndex(({ joint }) => joint === ";" || joint === "&"))
@@ -293,7 +309,7 @@ export function checksOf(command: string, exit?: number, output?: string): Check
   const spoken = exit !== undefined && straight && reachable[start] === true && !block[start]
   const main = final.filter((part) => !isSetup(part))
   // Of several in a row, one that failed can only be told when all of them are checks.
-  const blamed = spoken && !fine && main.every((part) => checkName(part) !== undefined) && final.every((part) => !isSetup(part) || harmless(part, !noFolder))
+  const blamed = spoken && !fine && main.every((part) => checkName(part) !== undefined) && final.every((part) => !isSetup(part) || harmless(part))
 
   return parts.flatMap((part, i): Check[] => {
     const name = checkName(part)
@@ -311,7 +327,7 @@ export function checksOf(command: string, exit?: number, output?: string): Check
     const before = parts.slice(from, i + 1)
     if (before.some(({ joint }, at) => at > 0 && joint === "||")) return []
     // After `a &&` it ran when all went well in the end, or when `a` can't have failed.
-    const sure = before.every(({ joint }, at) => at === 0 || joint === "|") || (fine && from === start && final.every(({ joint }) => joint !== "||")) || before.every((each, at) => at === before.length - 1 || before[at + 1]!.joint === "|" || harmless(each, moved))
+    const sure = before.every(({ joint }, at) => at === 0 || joint === "|") || (fine && from === start && final.every(({ joint }) => joint !== "||")) || before.every((each, at) => at === before.length - 1 || before[at + 1]!.joint === "|" || harmless(each))
     return sure ? [{ name, result: "ran" }] : []
   })
 }
@@ -345,6 +361,8 @@ function hasNoTotal(part: Part): boolean {
   return INTERPRETERS.has(first) && words.slice(1, 3).some((word) => /^-[ce]?$/.test(word)) && !has(/subprocess|exec|spawn|system/)
 }
 
+/** Tools whose totals are not read, and are like no other's. */
+const NO_TOTAL = /\b(?:eslint|biome|oxlint|stylelint|shellcheck|pyright|flake8|pylint|rubocop)$/
 /** After a `|` they let the end through whole. */
 const ENDS: ReadonlySet<string> = new Set(["tail", "cat", "tee", "cut"])
 /** These leave lines out. */
@@ -372,7 +390,8 @@ export function totalsIn(command: string): { name: string; cut: boolean }[] {
     else return []
   }
   if (found.length < 2) return found
-  // With several, only those with a total like no other's.
+  // With several, only those with a total like no other's. A script may run any of them inside.
   const runners = found.map(({ name }) => runnerOf(name))
+  if (found.some(({ name }, i) => runners[i] === -1 && !NO_TOTAL.test(name))) return []
   return found.filter((_, i) => runners[i] !== -1 && runners.indexOf(runners[i]!) === runners.lastIndexOf(runners[i]!))
 }

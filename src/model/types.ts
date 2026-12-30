@@ -61,6 +61,8 @@ export interface Plan {
   updatedAt: number
   tasks: readonly Task[]
   rest?: Rest
+  /** When more than one task was in hand. */
+  shared: readonly { from: number; to: number }[]
 }
 
 /** What a session is doing now. `detail` is short text of its own: a file's name, a command. */

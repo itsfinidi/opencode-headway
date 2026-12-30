@@ -119,14 +119,14 @@ const checks = (command: string, exit?: number, output?: string) => checksOf(com
 
 test("a check is told by its name", () => {
   for (const command of ["npm test", "npm run lint", "npm run typecheck", "npx vitest run", "cargo clippy", "go vet ./...", "python -m pytest", "pytest -q", "tsc --noEmit", "make build", "node dev/check.mjs", "npm run test:e2e", "ruff format --check ."]) expect(checks(command, 0), command).toHaveLength(1)
-  for (const command of ["ls", "cat a.test.ts", "git status", "git check-ignore x", "test -f a", "npm install", "curl https://example.com/test", "echo test", "node server.js", "$X test", "npx playwright install", "ruff format .", "pytest --version", "npx vitest --help", "npx eslint --init"]) expect(checks(command, 0), command).toEqual([])
+  for (const command of ["ls", "cat a.test.ts", "git status", "git check-ignore x", "test -f a", "npm install", "curl https://example.com/test", "echo test", "node server.js", "$X test", "npx playwright install", "ruff format .", "pytest --version", "npx vitest --help", "npx eslint --init", "npx tsc -v", "npx tsc --showConfig", "pytest --co -q", "npx playwright test --list", "npx vitest list", "cargo test --no-run", "ruff clean", "npm run lint --if-present"]) expect(checks(command, 0), command).toEqual([])
 })
 
 test("it went well or badly only when the exit code says so of it", () => {
   expect(checks("npm test", 0)).toEqual(["npm test: ok"])
   expect(checks("npm test", 1)).toEqual(["npm test: failed"])
   expect(checks("npm test")).toEqual(["npm test: ran"])
-  expect(checks("cd web && npm test 2>&1", 1)).toEqual(["npm test: failed"])
+  expect(checks("cd web && npm test 2>&1", 1, "> test\nboom")).toEqual(["npm test: failed"])
   expect(checks("npm run lint; npm test", 0)).toEqual(["npm run lint: ran", "npm test: ok"])
   expect(checks("cat > a.ts <<'EOF'\nnpm run lint\nEOF\nnpm test", 1)).toEqual(["npm test: failed"])
 })
@@ -149,12 +149,14 @@ test("a check whose exit code is lost only ran, and one that may not have run is
   expect(checks("npm test; echo done", 0)).toEqual(["npm test: ran"])
   expect(checks("ls || npm test", 0)).toEqual([])
   expect(checks("ls && npm test; echo done", 0)).toEqual([])
-  for (const command of ["! npm test", "if npm test; then x; fi", "(npm test)", "if x; then\n  npm test\nfi", "f() {\n  npm test\n}", "for a in b; do npm test; done", "cd nope && npm test || true", "echo 'open\nnpm test"]) expect(checks(command, 0), command).toEqual([])
+  for (const command of ["! npm test", "if npm test; then x; fi", "(npm test)", "if x; then\n  npm test\nfi", "f() {\n  npm test\n}", "for a in b; do npm test; done", "cd nope && npm test || true", "for f in x; do if [ -f a ]; then echo a; fi; npm test; done", "t() { cd a; npm test; }", "t () { cd a; npm test; }", "function t { cd a; npm test; }", "echo 'open\nnpm test"]) expect(checks(command, 0), command).toEqual([])
 })
 
 test("a check is blamed only when nothing before it can have failed", () => {
   expect(checks("cd web && npm test", 1, "bash: line 1: cd: web: No such file or directory")).toEqual([])
-  expect(checks("cd web && npm test", 1, "1 failed")).toEqual(["npm test: failed"])
+  expect(checks("cd web && npm test", 1, "> test\n1 failed")).toEqual(["npm test: failed"])
+  // Nothing is known of what it wrote, or it is one line, as when there is no such folder in any language.
+  for (const output of [undefined, "", "El sistema no puede encontrar la ruta especificada.\r\n", "Set-Location: \nLine |\n   1 |  cd nope && npm test\n     | Cannot find path"]) expect(checks("cd nope && npm test", 1, output), output).toEqual([])
   expect(checks("source .venv/bin/activate && pytest", 1)).toEqual([])
   expect(checks("A=$(cat x) && npm test", 1)).toEqual([])
   expect(checks("set -e\nnpm run lint\nnpm test", 1)).toEqual(["npm run lint: ran"])
@@ -185,8 +187,18 @@ test("whose total may be in what a command wrote", () => {
   expect(totals("ruff check . | tail; pytest | tail")).toEqual(["ruff", "pytest"])
   for (const other of ["python3 - <<'EOF'\nx\nEOF", "git add -A", "git commit -qm x", "git diff --stat", "sed -i s/a/b/ a.ts", "cat > a.ts <<'EOF'\nx\nEOF", "sed -n 1,9p a.ts", "ls | head -3", "git diff", "git log -3", "grep -rn x *", "sed -i s/a/b/ *.ts", "uv run ruff format .", "uv run python - <<'EOF'\nx\nEOF"]) expect(totals(`${other}\npytest -q | tail -3`), other).toEqual(["pytest"])
   for (const other of ["python3 all.py", "python3 -c 'import subprocess; x'", "tail -5 old.log", "cat $LOG", "git show HEAD:a", "git log --format=%B", "grep x a.log", "echo '3 passed in 1s'", "echo \"$(cat a)\"", "./x"]) expect(totals(`${other}\npytest -q | tail -3`), other).toEqual([])
-  // A script's can't be told from others, but it takes nothing from a tool that is named.
-  expect(totals("npm run lint | tail; npx vitest run | tail; uv run pytest | tail")).toEqual(["npx vitest", "uv run pytest"])
+  expect(totals("npx eslint . | tail; npx vitest run | tail; uv run pytest | tail")).toEqual(["npx vitest", "uv run pytest"])
+  // A script may run the same tool, and the tool's own total may have been left out.
+  for (const script of ["npm test", "npm run build", "make check", "node test.js"]) expect(totals(`npx vitest run a | tail -3; ${script} | tail`), script).toEqual([])
   // Another command may have written it.
   for (const command of ["cat old.log; npx vitest | tail", "npm run lint | tail; npm -w web test | tail", "npm run lint; npm test", "pytest a; pytest b", "npx vitest > a; tail a"]) expect(totals(command), command).toEqual([])
+})
+
+test("a line with too many commands is not read whole, nor slowly", () => {
+  const start = performance.now()
+  for (const each of ["tsc&&", "tsc|", "tsc;"]) {
+    expect(checks(each.repeat(16_000), 0), each).toEqual(["tsc: ran"])
+    expect(totalsIn(each.repeat(16_000))).toEqual([])
+  }
+  expect(performance.now() - start).toBeLessThan(1000)
 })

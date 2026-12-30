@@ -54,6 +54,10 @@ test("looking is not running, but a tool nobody knows may be", () => {
 
 test("a command of the user's own counts, and anything malformed does not", () => {
   expect(deedsOf({ type: "shell", id: "m", time: { created: 5 }, command: "npm test", status: "exited", exit: 0 } as unknown as Message)).toEqual([{ kind: "run", at: 5, checks: [{ name: "npm test", result: "ok" }] }])
+  const own = (output: object) => deedsOf({ type: "shell", id: "m", time: { created: 5 }, command: "cd web && npm test", status: "exited", exit: 1, output } as unknown as Message)
+  expect(own({ output: "> test\nboom", truncated: false })).toMatchObject([{ checks: [{ result: "failed" }] }])
+  expect(own({ output: "> test\nboom", truncated: true })).toMatchObject([{ checks: [] }])
+  expect(own({ output: "bash: cd: web: No such file or directory", truncated: false })).toMatchObject([{ checks: [] }])
   expect(deedsOf({ type: "user", id: "m", time: { created: 5 } })).toEqual([])
   expect(deedsOf(said([tool("shell", 10, { input: null }), tool("edit", 11, { input: { path: 3 }, metadata: { files: [null, { file: 4 }] } })], { files: "x" }))).toEqual([{ kind: "run", at: 10, checks: [] }])
 })

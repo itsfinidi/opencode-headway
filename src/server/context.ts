@@ -46,6 +46,7 @@ export interface Message {
   command?: unknown
   status?: unknown
   exit?: unknown
+  output?: { output?: unknown; truncated?: unknown } | null
 }
 
 export interface ToolPart {

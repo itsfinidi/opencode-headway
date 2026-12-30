@@ -211,3 +211,23 @@ test("a stream that breaks once is no problem; one that keeps breaking is", asyn
   await send("session.tool.called")
   expect(problems().has("server.events")).toBe(false)
 })
+
+test("a clock that is set back does not make notices without end", async () => {
+  const { changed, send } = world()
+  await send("session.tool.called")
+  vi.setSystemTime(Date.now() - 3_600_000)
+  await vi.advanceTimersByTimeAsync(3000)
+  expect(changed).toEqual(["root"])
+})
+
+test("a parent's notice also brings what its subagents did just before", async () => {
+  const { touched, born, send } = world({ kid: ["root"] })
+  await send("session.tool.called", { sessionID: "root" })
+  await vi.advanceTimersByTimeAsync(60)
+  await send("session.tool.called", { sessionID: "kid" })
+  await send("session.created", { sessionID: "grandkid", parentID: "kid" })
+  touched.length = born.length = 0
+  await vi.advanceTimersByTimeAsync(90)
+  expect(touched).toEqual(expect.arrayContaining(["root", "kid", "grandkid"]))
+  expect(born).toEqual(["kid"])
+})

@@ -1,6 +1,6 @@
 // What was seen to happen during each finished task. Facts, never a judgement: whether the task is
 // well done is for the reader to say.
-import type { Check, Deed, Task, TaskFacts } from "./types"
+import type { Check, Deed, Plan, Task, TaskFacts } from "./types"
 
 /** More checks than this make a line nobody reads. */
 const MAX_CHECKS = 3
@@ -9,12 +9,13 @@ const MAX_CHECKS = 3
  * The tasks with what happened during each. Only finished ones, seen in hand and alone: with two in
  * hand at once there is no telling whose it was. `partial`: something may be missing from `deeds`.
  */
-export function withFacts(tasks: readonly Task[], deeds: readonly Deed[], partial = false): Task[] {
+export function withFacts(tasks: readonly Task[], deeds: readonly Deed[], partial = false, shared: Plan["shared"] = []): Task[] {
   const ordered = deeds.toSorted((a, b) => a.at - b.at)
   return tasks.map((task) => {
     const { status, start, end } = task
     if (status !== "completed" || start === undefined || end === undefined) return task
     if (tasks.some((other) => other !== task && other.start !== undefined && other.start < end && (other.end ?? Infinity) > start)) return task
+    if (shared.some(({ from, to }) => from < end && to > start)) return task
     const facts = factsOf(ordered.filter(({ at }) => at > start && at <= end), ordered, partial)
     return facts ? { ...task, facts } : task
   })

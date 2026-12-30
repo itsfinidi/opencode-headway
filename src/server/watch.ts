@@ -62,14 +62,16 @@ export function startWatch(ctx: ServerContext, handlers: WatchHandlers): { close
       sessionID,
       setTimeout(() => {
         timers.delete(sessionID)
-        const late = Date.now() - (latest.get(sessionID) ?? 0) < STORED_MS
+        const since = Date.now() - (latest.get(sessionID) ?? 0)
+        // Less than nothing: the clock was set back.
+        const late = since >= 0 && since < STORED_MS
         if (late) wait(sessionID)
         else latest.delete(sessionID)
         guard("server.notify", () => {
           // Somebody may have read it between the event and what it tells of being stored.
-          const parent = parents.get(sessionID)
-          if (parent !== undefined) handlers.born(parent)
-          if (news.has(sessionID)) handlers.touch(sessionID)
+          // Of any session: this one may be told of a subagent that has its own notice later.
+          for (const parent of new Set(parents.values())) handlers.born(parent)
+          for (const id of news) handlers.touch(id)
           if (!late) {
             parents.delete(sessionID)
             news.delete(sessionID)
