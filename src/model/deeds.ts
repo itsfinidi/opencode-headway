@@ -35,8 +35,9 @@ function factsOf(own: readonly Deed[], all: readonly Deed[], partial: boolean): 
   const facts: TaskFacts = { files: count(changes.flatMap((deed) => deed.files)), checks: choose([...checks.values()]) }
   if (told.some((deed) => deed.agent)) facts.agents = true
   const last = changes.at(-1)?.at
-  if (last === undefined || partial) return facts
-  const after = all.filter((deed) => deed.kind === "run" && deed.at > last)
+  // Nothing is said of what came after when it is not known what did.
+  if (last === undefined || partial || changes.some((deed) => deed.at === last && deed.loose)) return facts
+  const after = all.filter((deed) => deed.kind === "run" && deed.at >= last)
   if (checks.size === 0) {
     if (after.length === 0) facts.untried = true
   } else if (!after.some((deed) => deed.kind === "run" && deed.checks.length > 0)) facts.stale = true

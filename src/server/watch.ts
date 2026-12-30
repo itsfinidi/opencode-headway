@@ -5,13 +5,19 @@ import type { ServerContext, ServerEvent } from "./context"
 
 /** A burst of events gives one notice. A permission is also listed a moment after its event. */
 const COALESCE_MS = 150
+/** What happened less than this before a notice may not be stored yet: it gets another. */
+const STORED_MS = 50
 const RETRY_MS = 1000
+/** A stream that breaks now and then is taken up again. So many times in a row, something is wrong. */
+const MAX_BREAKS = 3
+/** One that lasts this long works. */
+const STEADY_MS = 5000
 
 /** Never the text being written: only what can move the plan, its action, its agents or what waits. */
 const TYPES = [
   "session.execution.started", "session.execution.succeeded", "session.execution.failed", "session.execution.interrupted",
   "session.step.started", "session.tool.called", "session.tool.success", "session.tool.failed",
-  "session.created", "session.deleted", "session.renamed", "session.inbox.delivered", "session.compaction.started", "session.compaction.ended",
+  "session.created", "session.deleted", "session.renamed", "session.shell.started", "session.shell.ended", "session.inbox.delivered", "session.compaction.started", "session.compaction.ended",
   "session.revert.staged", "session.revert.cleared", "session.revert.committed",
   "permission.asked", "permission.replied", "form.created", "form.replied", "form.cancelled",
 ]
@@ -41,15 +47,33 @@ export function startWatch(ctx: ServerContext, handlers: WatchHandlers): { close
   /** Those with news of their own, not only of a subagent, since the last notice. */
   const news = new Set<string>()
 
+  /** When something last happened that each has yet to be told of. */
+  const latest = new Map<string, number>()
+  /** The parents of those just created. */
+  const parents = new Map<string, string>()
+
   const notify = (sessionID: string) => {
-    if (signal.aborted || timers.has(sessionID)) return
+    if (signal.aborted) return
+    latest.set(sessionID, Date.now())
+    if (!timers.has(sessionID)) wait(sessionID)
+  }
+  const wait = (sessionID: string) => {
     timers.set(
       sessionID,
       setTimeout(() => {
         timers.delete(sessionID)
+        const late = Date.now() - (latest.get(sessionID) ?? 0) < STORED_MS
+        if (late) wait(sessionID)
+        else latest.delete(sessionID)
         guard("server.notify", () => {
           // Somebody may have read it between the event and what it tells of being stored.
-          if (news.delete(sessionID)) handlers.touch(sessionID)
+          const parent = parents.get(sessionID)
+          if (parent !== undefined) handlers.born(parent)
+          if (news.has(sessionID)) handlers.touch(sessionID)
+          if (!late) {
+            parents.delete(sessionID)
+            news.delete(sessionID)
+          }
           handlers.changed(sessionID)
         }, undefined)
       }, COALESCE_MS),
@@ -83,25 +107,35 @@ export function startWatch(ctx: ServerContext, handlers: WatchHandlers): { close
     // Each folder has its own copy of this part, and all of them hear every event.
     if (location?.directory !== ctx.location.directory && known.length === 0 && (parent === undefined || handlers.above(parent).length === 0)) return
     news.add(sessionID)
+    if (type === "session.created" && parent !== undefined) parents.set(sessionID, parent)
     if (worthKeeping(type, data)) handlers.remember(sessionID)
     for (const id of new Set([sessionID, ...above])) notify(id)
+  }
+
+  let breaks = 0
+  let steady: ReturnType<typeof setTimeout> | undefined
+  const works = () => {
+    breaks = 0
+    guard("server.events", () => {}, undefined)
   }
 
   void (async () => {
     for (let again = false; !signal.aborted; again = true) {
       if (again) guard("server.missed", () => handlers.missed().forEach(notify), undefined)
+      steady = setTimeout(works, STEADY_MS)
       try {
         for await (const event of ctx.event.subscribe({ types: TYPES, signal })) {
           if (signal.aborted) return
-          // It is heard again.
-          guard("server.events", () => {}, undefined)
+          works()
           guard("server.event", () => take(event), undefined)
         }
       } catch (error) {
-        guard("server.events", () => {
-          throw error
-        }, undefined)
+        if (++breaks >= MAX_BREAKS)
+          guard("server.events", () => {
+            throw error
+          }, undefined)
       }
+      clearTimeout(steady)
       if (signal.aborted) return
       await new Promise<void>((resolve) => setTimeout(resolve, RETRY_MS))
     }
@@ -110,6 +144,7 @@ export function startWatch(ctx: ServerContext, handlers: WatchHandlers): { close
   return {
     close() {
       controller.abort()
+      clearTimeout(steady)
       for (const timer of timers.values()) clearTimeout(timer)
       timers.clear()
     },

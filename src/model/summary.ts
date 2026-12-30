@@ -4,44 +4,55 @@ import type { Check } from "./types"
 
 /** Totals come last. */
 const MAX_LENGTH = 20_000
+const MAX_LINE = 500
 const COLOUR = /\u001b\[[\d;]*m/g
 
 interface Runner {
   /** The checks that are surely this one's. */
   name: RegExp
+  /** The lines with a total. When two of a kind say different things, neither counts. */
+  totals: readonly RegExp[]
   failed: RegExp
-  /** All of them must be there: a runner that says it in two lines may have lost one on the way. None when it has no total. */
-  passed: readonly RegExp[]
+  /** What each total says when all went well. None when a total is not enough to know. */
+  passed?: RegExp
+  /** Written before anything else that may go wrong: seen, nothing after it was left out. */
+  since?: RegExp
 }
 
 const RUNNERS: readonly Runner[] = [
-  {
-    name: /\b(?:vitest|jest)\b/,
-    failed: /^\s*(?:Test Files|Test Suites:|Tests:?)\s+(?:.*\D)?[1-9]\d* failed\b/m,
-    passed: [/^\s*(?:Test Files|Test Suites:)\s+(?:.*\D)?[1-9]\d* passed\b/m, /^\s*Tests:?\s+(?:.*\D)?[1-9]\d* passed\b/m],
-  },
-  {
-    name: /\bpytest\b/,
-    failed: /^[=\s]*(?:\d+ \w+, )*[1-9]\d* (?:failed|errors?)\b.* in [\d.]+s\b/m,
-    passed: [/^[=\s]*(?:\d+ \w+, )*[1-9]\d* passed\b.* in [\d.]+s\b/m],
-  },
-  { name: /\bruff\b/, failed: /^Found [1-9]\d* errors?\b(?! in )/m, passed: [/^All checks passed!$/m] },
-  { name: /\bmypy\b/, failed: /^Found [1-9]\d* errors? in /m, passed: [/^Success: no issues found in /m] },
-  { name: /\btsc\b/, failed: /\berror TS\d+: /, passed: [] },
-  { name: /^cargo\b/, failed: /^test result: FAILED\./m, passed: [] },
-  { name: /^go\b/, failed: /^--- FAIL: |^FAIL\t/m, passed: [] },
-  { name: /\bmocha\b/, failed: /^\s+[1-9]\d* failing$/m, passed: [] },
+  // Vitest writes what else went wrong between its totals or after them; Jest, before.
+  { name: /\bvitest\b/, totals: [/^ Test Files  /, /^ {6}Tests  /], failed: /\b[1-9]\d* failed\b/, passed: /\b[1-9]\d* passed\b/ },
+  { name: /\bjest\b/, totals: [/^Test Suites: /, /^Tests: /], failed: /\b[1-9]\d* failed\b/, passed: /\b[1-9]\d* passed\b/, since: /^PASS / },
+  { name: /\bpytest\b/, totals: [/^(?:=+ )?\d+ [a-z]+\b.* in [\d.]+s\b/], failed: /\b[1-9]\d* (?:failed|errors?)\b/, passed: /\b[1-9]\d* passed\b/, since: /\[100%\]$/ },
+  { name: /\bruff\b/, totals: [/^(?:All checks passed!$|Found \d+ errors?(?:\.$| \())/], failed: /^Found [1-9]\d* errors?(?:\.$| \(\d+ fixed, [1-9]\d* remaining\))/, passed: /^All/ },
+  { name: /\bmypy\b/, totals: [/^(?:Success: no issues found in |Found \d+ errors? in )/], failed: /^Found/, passed: /^Success/ },
+  { name: /\btsc\b/, totals: [/^\S.*(?:\(\d+,\d+\): |:\d+:\d+ - )error TS\d+: /], failed: /error/ },
+  // One for each part of the project: any of them will do.
+  { name: /^cargo\b/, totals: [/^test result: FAILED\./], failed: /FAILED/ },
+  { name: /^go\b/, totals: [/^(?:--- FAIL: |FAIL\t)/], failed: /FAIL/ },
+  { name: /\bmocha\b/, totals: [/^ +\d+ failing$/], failed: /[1-9]/ },
   // `node --test` is no name of its own.
-  { name: /(?!)/, failed: /^(?:ℹ|#) fail [1-9]/m, passed: [/^(?:ℹ|#) pass [1-9]/m, /^(?:ℹ|#) fail 0$/m] },
+  { name: /(?!)/, totals: [/^(?:ℹ|#) fail \d+$/], failed: /[1-9]/ },
 ]
 
-/** Whether `name` says which tool it is, and so which total is its own. */
-export const hasOwnTotal = (name: string) => RUNNERS.some((runner) => runner.name.test(name))
+/** Something went wrong that the totals don't count. */
+const TROUBLE = /^ *Errors  +[1-9]|\bcoverage\b.*\b(?:threshold|not (?:met|reached))|^(?:npm )?err(?:or)?\b|^Unhandled /i
 
-/** `name`: the check it is wanted for. */
-export function summaryOf(output: string, name = ""): Exclude<Check["result"], "ran"> | undefined {
-  const text = output.slice(-MAX_LENGTH).replace(COLOUR, "")
-  const runners = hasOwnTotal(name) ? RUNNERS.filter((runner) => runner.name.test(name)) : RUNNERS
-  if (runners.some(({ failed }) => failed.test(text))) return "failed"
-  return runners.some(({ passed }) => passed.length > 0 && passed.every((each) => each.test(text))) ? "ok" : undefined
+/** Which tool `name` says it is, and so which total is its own. -1 when it doesn't. */
+export const runnerOf = (name: string): number => RUNNERS.findIndex((runner) => runner.name.test(name))
+
+/**
+ * `name`: the check it is wanted for. `cut`: lines may have been left out. A script's name doesn't
+ * say what else it does, so of one it is only known that it failed.
+ */
+export function summaryOf(output: string, name: string, cut = false): Exclude<Check["result"], "ran"> | undefined {
+  const lines = output.slice(-MAX_LENGTH).replace(COLOUR, "").split("\n").map((line) => line.slice(0, MAX_LINE).trimEnd())
+  const own = RUNNERS[runnerOf(name)]
+  const said = (total: RegExp) => lines.filter((line) => total.test(line))
+  for (const { totals, failed } of own ? [own] : RUNNERS)
+    if (totals.some((total) => said(total).length > 0 && said(total).every((line) => failed.test(line)))) return "failed"
+  if (!own?.passed || cut || lines.some((line) => TROUBLE.test(line))) return undefined
+  const { totals, failed, passed, since } = own
+  if (since && !lines.some((line) => since.test(line))) return undefined
+  return totals.every((total) => said(total).length > 0 && said(total).every((line) => passed.test(line) && !failed.test(line))) ? "ok" : undefined
 }

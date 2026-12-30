@@ -16,8 +16,9 @@ test("a command, with how it ended", () => {
   for (const metadata of [{ status: "running", shellID: "x" }, { status: "timeout", exit: 124 }, {}]) expect(deedsOf(said([shell(10, "npm test", metadata)]))[0]).toMatchObject({ checks: [{ result: "ran" }] })
 })
 
-test("a command that never ran or has not finished is nothing yet", () => {
-  expect(deedsOf(said([tool("shell", 10, { status: "error", input: { command: "npm test" } }), tool("shell", 11, { status: "running", input: { command: "npm test" } })]))).toEqual([])
+test("a command that failed to run or has not finished checked nothing, but something was run", () => {
+  expect(deedsOf(said([tool("shell", 10, { status: "error", input: { command: "npm test" } }), tool("shell", 11, { status: "running", input: { command: "npm test" } })]))).toEqual([{ kind: "run", at: 10, checks: [] }, { kind: "run", at: 11, checks: [] }])
+  expect(deedsOf(said([tool("shell", 11, { status: "streaming", input: "{" })]))).toEqual([])
 })
 
 test("the files a step changed are OpenCode's own count of them", () => {
@@ -32,10 +33,18 @@ test("without that count, they are the ones it edited", () => {
   ])
 })
 
-test("a command that changes files: after them when it is a check, at once when it is not", () => {
+test("a command that changes files: before when it is a check, nobody knows when if it is not", () => {
   const files = { files: ["a.ts"] }
   expect(deedsOf(said([shell(10, "sed -i s/a/b/ a.ts && npm test")], files))).toMatchObject([{ kind: "change", at: 1 }, { kind: "run", at: 10 }])
-  expect(deedsOf(said([shell(10, "sed -i s/a/b/ a.ts")], files))).toMatchObject([{ kind: "change", at: 10 }, { kind: "run", at: 10 }])
+  // Before, in the middle or at the end of it: nobody knows.
+  expect(deedsOf(said([shell(10, "sed -i s/a/b/ a.ts")], files))).toMatchObject([{ kind: "change", at: 10, loose: true }, { kind: "run", at: 10 }])
+})
+
+test("a command does not move the change of an edit beside it", () => {
+  const edit = tool("write", 10, { input: { path: "/work/a.py" }, metadata: {} })
+  const deeds = deedsOf(said([edit, shell(11, "npm test"), shell(12, "git status")], { files: ["a.py"] }))
+  expect(deeds[0]).toEqual({ kind: "change", at: 10, files: ["a.py"] })
+  expect(deedsOf(said([edit, shell(12, "python gen.py")], { files: ["a.py", "b.py"] }))[0]).toMatchObject({ at: 12, loose: true })
 })
 
 test("looking is not running, but a tool nobody knows may be", () => {
@@ -51,18 +60,18 @@ test("a command of the user's own counts, and anything malformed does not", () =
 
 test("when the exit code is another command's, the runner's own total is read", () => {
   const cut = (command: string, text: string, exit = 0) => deedsOf(said([tool("shell", 10, { input: { command }, metadata: { exit, status: "completed" }, content: [{ type: "text", text }] })]))[0]
-  expect(cut("npm test 2>&1 | tail -5", " Test Files  2 passed (2)\n      Tests  9 passed (9)")).toMatchObject({ checks: [{ name: "npm test", result: "ok" }] })
-  expect(cut("npm test 2>&1 | tail -5", "      Tests  1 failed | 8 passed (9)")).toMatchObject({ checks: [{ result: "failed" }] })
-  expect(cut("npm test 2>&1 | tail -5", "x")).toMatchObject({ checks: [{ result: "ran" }] })
-  // Whose total it is can't be told.
-  expect(cut("npm test | tail -5; npm run e2e | tail -5", "      Tests  1 failed | 8 passed (9)")).toMatchObject({ checks: [{ result: "ran" }, { result: "ran" }] })
-  expect(cut("npm run lint && npm test | tail -5", "      Tests  1 failed | 8 passed (9)", 0)).toMatchObject({ checks: [{ name: "npm run lint", result: "ran" }] })
-  // Unless each has its own.
+  const good = " Test Files  2 passed (2)\n      Tests  9 passed (9)"
+  const bad = "      Tests  1 failed | 8 passed (9)"
+  expect(cut("npx vitest 2>&1 | tail -5", good)).toMatchObject({ checks: [{ name: "npx vitest", result: "ok" }] })
+  expect(cut("npm test 2>&1 | tail -5", good)).toMatchObject({ checks: [{ name: "npm test", result: "ran" }] })
+  expect(cut("npm test 2>&1 | tail -5", bad)).toMatchObject({ checks: [{ name: "npm test", result: "failed" }] })
+  expect(cut("npm test | tail -5; npm run lint | tail -5", bad)).toMatchObject({ checks: [{ result: "ran" }, { result: "ran" }] })
   const both = "All checks passed!\n1 failed, 11 passed in 0.52s"
   expect(cut("uv run ruff check . | tail -3; uv run pytest | tail -3", both)).toMatchObject({ checks: [{ name: "uv run ruff", result: "ok" }, { name: "uv run pytest", result: "failed" }] })
-  expect(cut("uv run pytest a | tail -3; uv run pytest b | tail -3", both)).toMatchObject({ checks: [{ result: "ran" }, { result: "ran" }] })
+  expect(cut("uv run ruff check . | tail -3; uv run pytest", both, 1)).toMatchObject({ checks: [{ name: "uv run ruff", result: "ran" }, { name: "uv run pytest", result: "failed" }] })
   // That there is a total also says that it ran.
-  expect(cut("ls && npm test | tail -5", "      Tests  1 failed | 8 passed (9)")).toMatchObject({ checks: [{ name: "npm test", result: "failed" }] })
+  expect(cut("source x && npm test | tail -5", bad, 1)).toMatchObject({ checks: [{ name: "npm test", result: "failed" }] })
   // The exit code goes first when it is the check's own.
-  expect(cut("npm test", "      Tests  1 failed | 8 passed (9)")).toMatchObject({ checks: [{ result: "ok" }] })
+  expect(cut("npm test", bad)).toMatchObject({ checks: [{ result: "ok" }] })
+  expect(cut("cd web && npm test", "sh: cd: web: No such file", 1)).toMatchObject({ checks: [] })
 })

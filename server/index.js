@@ -83,8 +83,8 @@ function factsOf(own, all, partial) {
   const facts = { files: count(changes.flatMap((deed) => deed.files)), checks: choose([...checks2.values()]) };
   if (told.some((deed) => deed.agent)) facts.agents = true;
   const last2 = changes.at(-1)?.at;
-  if (last2 === void 0 || partial) return facts;
-  const after2 = all.filter((deed) => deed.kind === "run" && deed.at > last2);
+  if (last2 === void 0 || partial || changes.some((deed) => deed.at === last2 && deed.loose)) return facts;
+  const after2 = all.filter((deed) => deed.kind === "run" && deed.at >= last2);
   if (checks2.size === 0) {
     if (after2.length === 0) facts.untried = true;
   } else if (!after2.some((deed) => deed.kind === "run" && deed.checks.length > 0)) facts.stale = true;
@@ -122,7 +122,7 @@ function listOf(input) {
 }
 function parseList(input) {
   const tasks = [];
-  const rest = { hidden: 0, done: 0, total: 0 };
+  const rest = { hidden: 0, done: 0, active: 0, total: 0 };
   for (const todo of listOf(input) ?? []) {
     if (typeof todo !== "object" || todo === null) continue;
     const { content, status } = todo;
@@ -134,6 +134,7 @@ function parseList(input) {
       rest.hidden++;
       if (known !== "cancelled") rest.total++;
       if (known === "completed") rest.done++;
+      if (known === "in_progress") rest.active++;
     }
   }
   return rest.hidden > 0 ? { tasks, rest } : { tasks };
@@ -193,7 +194,7 @@ function buildProgress(facts) {
     return progress;
   }
   const inHand = tasks.findIndex((task) => task.status === "in_progress");
-  const current = inHand !== -1 ? inHand : tasks.findIndex((task) => task.status === "pending");
+  const current = inHand !== -1 || rest?.active ? inHand : tasks.findIndex((task) => task.status === "pending");
   if (current !== -1) progress.current = current;
   if (state === "working" && facts.action) progress.action = facts.action;
   return progress;
@@ -233,13 +234,51 @@ var Headway = {
   }
 };
 
+// src/model/summary.ts
+var MAX_LENGTH = 2e4;
+var MAX_LINE = 500;
+var COLOUR = /\u001b\[[\d;]*m/g;
+var RUNNERS = [
+  // Vitest writes what else went wrong between its totals or after them; Jest, before.
+  { name: /\bvitest\b/, totals: [/^ Test Files  /, /^ {6}Tests  /], failed: /\b[1-9]\d* failed\b/, passed: /\b[1-9]\d* passed\b/ },
+  { name: /\bjest\b/, totals: [/^Test Suites: /, /^Tests: /], failed: /\b[1-9]\d* failed\b/, passed: /\b[1-9]\d* passed\b/, since: /^PASS / },
+  { name: /\bpytest\b/, totals: [/^(?:=+ )?\d+ [a-z]+\b.* in [\d.]+s\b/], failed: /\b[1-9]\d* (?:failed|errors?)\b/, passed: /\b[1-9]\d* passed\b/, since: /\[100%\]$/ },
+  { name: /\bruff\b/, totals: [/^(?:All checks passed!$|Found \d+ errors?(?:\.$| \())/], failed: /^Found [1-9]\d* errors?(?:\.$| \(\d+ fixed, [1-9]\d* remaining\))/, passed: /^All/ },
+  { name: /\bmypy\b/, totals: [/^(?:Success: no issues found in |Found \d+ errors? in )/], failed: /^Found/, passed: /^Success/ },
+  { name: /\btsc\b/, totals: [/^\S.*(?:\(\d+,\d+\): |:\d+:\d+ - )error TS\d+: /], failed: /error/ },
+  // One for each part of the project: any of them will do.
+  { name: /^cargo\b/, totals: [/^test result: FAILED\./], failed: /FAILED/ },
+  { name: /^go\b/, totals: [/^(?:--- FAIL: |FAIL\t)/], failed: /FAIL/ },
+  { name: /\bmocha\b/, totals: [/^ +\d+ failing$/], failed: /[1-9]/ },
+  // `node --test` is no name of its own.
+  { name: /(?!)/, totals: [/^(?:ℹ|#) fail \d+$/], failed: /[1-9]/ }
+];
+var TROUBLE = /^ *Errors  +[1-9]|\bcoverage\b.*\b(?:threshold|not (?:met|reached))|^(?:npm )?err(?:or)?\b|^Unhandled /i;
+var runnerOf = (name) => RUNNERS.findIndex((runner) => runner.name.test(name));
+function summaryOf(output, name, cut = false) {
+  const lines = output.slice(-MAX_LENGTH).replace(COLOUR, "").split("\n").map((line) => line.slice(0, MAX_LINE).trimEnd());
+  const own = RUNNERS[runnerOf(name)];
+  const said2 = (total) => lines.filter((line) => total.test(line));
+  for (const { totals: totals2, failed: failed2 } of own ? [own] : RUNNERS)
+    if (totals2.some((total) => said2(total).length > 0 && said2(total).every((line) => failed2.test(line)))) return "failed";
+  if (!own?.passed || cut || lines.some((line) => TROUBLE.test(line))) return void 0;
+  const { totals, failed, passed, since } = own;
+  if (since && !lines.some((line) => since.test(line))) return void 0;
+  return totals.every((total) => said2(total).length > 0 && said2(total).every((line) => passed.test(line) && !failed.test(line))) ? "ok" : void 0;
+}
+
 // src/model/command.ts
-var MAX_LENGTH = 1e5;
+var MAX_LENGTH2 = 1e5;
 var VERBS = new Set(
   "npm pnpm yarn bun bunx npx pnpx git gh docker podman kubectl helm cargo rustup go make just task mvn gradle gradlew mvnw dotnet pip pip3 uv uvx poetry pipenv hatch tox nox deno composer bundle rake mix swift flutter dart terraform ansible systemctl brew apt pacman dnf turbo nx".split(" ")
 );
-var RUNNERS = /* @__PURE__ */ new Set(["run", "exec", "dlx", "compose"]);
+var RUNNERS2 = /* @__PURE__ */ new Set(["run", "exec", "dlx", "compose"]);
 var INTERPRETERS = new Set("node bun deno tsx ts-node python python3 ruby php perl sh bash zsh".split(" "));
+var KNOWN = /* @__PURE__ */ new Set([
+  ...VERBS,
+  ...INTERPRETERS,
+  ..."awk bat bc cat chmod chown clang cmake column convert cp curl cut date dd df diff dig du echo eslint expr fd file find gcc gofmt grep gunzip gzip head hyperfine jest join jq kill less ln ls lsof mktemp mkdir mocha mv mypy mysql mysqldump nc nl openssl oxlint paste ping pgrep pkill playwright prettier printf ps psql pwd pyright pytest read readlink realpath redis-cli rg rm rmdir rsync ruff scp sed seq sha256sum shellcheck sleep sort sqlite3 ssh stat strings stylelint sudo tac tail tar tee test touch tr tree tsc umask uniq unzip vault vim vitest wait watch wc wget which whoami xargs xxd yq zip".split(" ")
+]);
 var SETUP = /* @__PURE__ */ new Set(["cd", "pushd", "export", "unset", "set", "source", "."]);
 var WRAPPERS = /* @__PURE__ */ new Set(["env", "time", "timeout", "command", "exec", "nohup"]);
 var KEYWORDS = /* @__PURE__ */ new Set(["if", "then", "else", "elif", "fi", "for", "while", "until", "do", "done", "case", "esac", "select", "function"]);
@@ -248,7 +287,8 @@ var VERB = /^(?=.{2,30}$)(?:e2e|[a-z]+)(?:[:_-][a-z][a-z0-9]{0,11})*$/;
 var SCRIPT = /^[\w.-]{1,40}\.(?:[cm]?[jt]sx?|py|rb|php|pl|sh)$/;
 var ASSIGNMENT = /^[A-Za-z_]\w*\+?=/;
 function split(command) {
-  const text2 = command.slice(0, MAX_LENGTH);
+  const text2 = command.slice(0, MAX_LENGTH2);
+  let whole = text2.length === command.length;
   const parts = [];
   let part = { joint: "", words: [] };
   let word = "";
@@ -268,56 +308,85 @@ function split(command) {
     const char = text2[i];
     const next = text2[i + 1];
     const inside = open.at(-1);
+    const take = (length) => {
+      word += text2.slice(i, i + length);
+      i += length - 1;
+    };
     if (inside === "'") {
       if (char === "'") open.pop();
-      word += char;
+      take(1);
     } else if (char === "\\") {
-      if (next !== "\n") word += char + (next ?? "");
-      i++;
-    } else if (char === inside) {
+      if (inside === '"' && next === '"' && /["\s=][A-Za-z]:\\[^"]*$|^"?[A-Za-z]:\\[^"]*$/.test(word.slice(-300))) whole = false;
+      if (next === "\n") i++;
+      else take(2);
+    } else if (inside === "$'") {
+      if (char === "'") open.pop();
+      take(1);
+    } else if (inside === "))" ? text2.startsWith("))", i) : char === inside) {
       open.pop();
-      word += char;
+      take(inside.length);
+    } else if (text2.startsWith("$((", i)) {
+      open.push("))");
+      take(3);
     } else if (char === "$" && (next === "(" || next === "{")) {
       open.push(next === "(" ? ")" : "}");
-      word += char + next;
-      i++;
-    } else if (char === "`" || inside !== '"' && (char === '"' || char === "'" || char === "(")) {
+      take(2);
+    } else if (char === "$" && next === "'" && inside !== '"') {
+      open.push("$'");
+      take(2);
+    } else if (char === "`") {
+      open.push("`");
+      take(1);
+    } else if (inside !== '"' && (char === '"' || char === "'" || char === "(")) {
       open.push(char === "(" ? ")" : char);
-      word += char;
-    } else if (inside !== void 0) word += char;
-    else if (char === "\n") {
-      endPart(";");
-      for (const end of documents.splice(0)) i = after(text2, i, end);
-    } else if (/\s/.test(char)) endWord();
+      take(1);
+    } else if ((inside === void 0 || inside === ")" || inside === "`") && text2.startsWith("<<", i)) {
+      if (text2[i + 2] === "<") {
+        i += 2;
+        if (inside === void 0) endWord();
+        continue;
+      }
+      const found = /^<<(-?)[ \t]*(?:'([^'\n]+)'|"([^"\n]+)"|((?:\\?[\w.+-])+))/.exec(text2.slice(i, i + 200));
+      if (found) documents.push({ end: found[2] ?? found[3] ?? found[4].replaceAll("\\", ""), tabs: found[1] === "-" });
+      else whole = false;
+      if (inside === void 0) endWord();
+      i += (found?.[0].length ?? 2) - 1;
+    } else if (char === "\n" && (inside === void 0 || inside === ")" || inside === "`")) {
+      if (inside === void 0) endPart(";");
+      else word += char;
+      for (const document of documents.splice(0)) {
+        const end = after(text2, i, document);
+        if (end === void 0) whole = false;
+        i = end ?? text2.length;
+      }
+    } else if (inside !== void 0) take(1);
+    else if (/\s/.test(char)) endWord();
     else if (char === "#" && word === "") i = lineEnd(text2, i) - 1;
-    else if (char === "<" && next === "<" && text2[i + 2] !== "<") {
-      const [all, end] = /^<<-?\s*["']?([^\s"';&|<>]*)["']?/.exec(text2.slice(i, i + 100));
-      endWord();
-      documents.push(end);
-      i += all.length - 1;
-    } else if (char === ";") endPart(";");
-    else if (char === "&" && next !== "&" && (word.endsWith(">") || word.endsWith("<") || next === ">")) word += char;
+    else if (char === ";") endPart(";");
+    else if (char === "&" && next !== "&" && (word.endsWith(">") || word.endsWith("<") || next === ">")) take(1);
     else if (char === "&" || char === "|") {
       const twice = next === char;
       endPart(twice ? char + char : char);
       if (twice || next === "&") i++;
-    } else word += char;
+    } else take(1);
   }
+  if (open.length > 0 || documents.length > 0) whole = false;
   endPart(";");
   if (part.joint === "&") parts.push(part);
-  return parts;
+  return { parts, whole };
 }
 var lineEnd = (text2, from) => {
   const end = text2.indexOf("\n", from);
   return end === -1 ? text2.length : end;
 };
-function after(text2, at, end) {
+function after(text2, at, { end, tabs }) {
   for (let from = at + 1; from < text2.length; ) {
     const to = lineEnd(text2, from);
-    if (text2.slice(from, to).trim() === end) return to;
+    const line = text2.slice(from, to);
+    if ((tabs ? line.replace(/^\t+/, "") : line) === end) return to - 1;
     from = to + 1;
   }
-  return text2.length;
+  return void 0;
 }
 function bare(words) {
   const rest = [...words];
@@ -344,40 +413,138 @@ function partName({ words }) {
   else if (/^python3?$/.test(program) && verb === "-m" && VERB.test(object)) said2.push(object);
   else if (VERBS.has(program) && VERB.test(verb)) {
     said2.push(verb);
-    if (RUNNERS.has(verb) && VERB.test(object)) said2.push(object);
-    else if (RUNNERS.has(verb) && SCRIPT.test(last(object))) said2.push(last(object));
+    if (RUNNERS2.has(verb) && VERB.test(object)) said2.push(object);
+    else if (RUNNERS2.has(verb) && SCRIPT.test(last(object))) said2.push(last(object));
   }
   return said2.join(" ");
 }
 function commandName(command) {
-  const parts = split(command);
+  const { parts, whole } = split(command);
   const main = parts.find((part) => !isSetup(part)) ?? parts.find(({ words }) => bare(words).length > 0);
-  return main ? partName(main) : "";
+  if (!main) return "";
+  const [program] = bare(main.words);
+  const first = main === parts[0] && program === main.words[0];
+  return first || whole && KNOWN.has(last(program)) ? partName(main) : "";
 }
 var CHECK = /(?:^|[ :_.-])(?:tests?|checks?|lint|typecheck|build|verify|vet|clippy|tsc|vitest|jest|mocha|ava|pytest|unittest|eslint|biome|oxlint|stylelint|ruff|mypy|pyright|flake8|pylint|playwright|cypress|phpunit|phpstan|pest|rspec|rubocop|shellcheck|ctest|e2e|spec)(?:$|[ :_.-])/;
 var NO_CHECK = /^(?:test|git)(?: |$)/;
+var ASIDE = /* @__PURE__ */ new Set(["--version", "-V", "--help", "-h", "--init", "--dry-run", "--collect-only", "install", "codegen", "show-report"]);
 var checkName = (part) => {
   const name = partName(part);
-  return CHECK.test(name) && !NO_CHECK.test(name) ? name : void 0;
+  if (!CHECK.test(name) || NO_CHECK.test(name) || part.words.some((word) => ASIDE.has(word))) return void 0;
+  if (/\bruff$/.test(name) && part.words.includes("format") && !part.words.some((word) => word === "--check" || word === "--diff")) return void 0;
+  return name;
 };
-var checksIn = (command) => split(command).flatMap((part) => checkName(part) ?? []);
-function checksOf(command, exit) {
-  const parts = split(command);
+var OPENS = /* @__PURE__ */ new Set(["if", "for", "while", "until", "case", "select", "function", "{"]);
+var CLOSES = /* @__PURE__ */ new Set(["fi", "done", "esac", "}"]);
+function blocks(parts) {
+  let depth = 0;
+  return parts.map(({ words }) => {
+    const [first = ""] = words;
+    const inside = depth > 0;
+    if (CLOSES.has(first)) depth = Math.max(0, depth - 1);
+    else if (OPENS.has(first) || words.at(-1) === "{") depth++;
+    return inside || depth > 0;
+  });
+}
+var NESTED = /\$\(|`/;
+var firstWord = ({ words }) => bare(words)[0] ?? "";
+var stopsOnError = ({ words }) => words[0] === "set" && words.some((word) => /^-[a-z]*e/.test(word) || word === "errexit");
+var NO_FOLDER = /(?:^|[\s:])cd: /m;
+var wasStopped = (exit) => exit === 124 || exit >= 128;
+var neverRan = (exit) => exit >= 125 && exit <= 127;
+function checksOf(command, exit, output) {
+  const { parts, whole } = split(command);
+  if (!whole) {
+    const name = parts[0] && checkName(parts[0]);
+    return name === void 0 ? [] : [{ name, result: "ran" }];
+  }
+  const block = blocks(parts);
+  const fine = exit === 0;
+  const harmless = (part, cd) => {
+    const first = firstWord(part);
+    if (first === "cd") return cd && !part.words.some((word) => word.includes(">"));
+    return ["", "set", "export", "unset", "echo", "true"].includes(first) && !part.words.some((word) => NESTED.test(word));
+  };
+  const noFolder = output !== void 0 && NO_FOLDER.test(output);
+  const moved = output !== void 0 && !noFolder;
+  const reachable = [];
+  let strict = false;
+  let open = true;
+  for (const [i, part] of parts.entries()) {
+    reachable.push([";", "&", ""].includes(part.joint) ? open : reachable[i - 1]);
+    if (stopsOnError(part)) strict = true;
+    const exits = part.words.findIndex((word) => word === "exit" || word === "return");
+    if (exits !== -1 && !(fine && /^[1-9]/.test(part.words[exits + 1] ?? "")) || ["eval", "trap"].includes(firstWord(part))) open = false;
+    if (strict && !fine && !harmless(part, !noFolder)) open = false;
+  }
   const start = Math.max(0, parts.findLastIndex(({ joint }) => joint === ";" || joint === "&"));
   const final = parts.slice(start);
-  const spoken = exit !== void 0 && final.every(({ joint }, i) => i === 0 || joint === "&&");
+  const straight = final.every(({ joint }, i) => i === 0 || joint === "&&");
+  const spoken = exit !== void 0 && straight && reachable[start] === true && !block[start];
   const main = final.filter((part) => !isSetup(part));
-  const failed = spoken && exit !== 0 && main.every((part) => checkName(part) !== void 0);
+  const blamed = spoken && !fine && main.every((part) => checkName(part) !== void 0) && final.every((part) => !isSetup(part) || harmless(part, !noFolder));
   return parts.flatMap((part, i) => {
     const name = checkName(part);
-    if (name === void 0) return [];
+    if (name === void 0 || block[i] || !reachable[i]) return [];
     if (spoken && i >= start) {
-      if (exit === 0) return [{ name, result: "ok" }];
-      if (failed) return part === main[0] ? [{ name: main.map(checkName).join(" && "), result: "failed" }] : [];
+      if (fine) return [{ name, result: "ok" }];
+      if (neverRan(exit)) return [];
+      if (blamed) {
+        if (part !== main[0]) return [];
+        return wasStopped(exit) ? [{ name, result: "ran" }] : [{ name: main.map(checkName).join(" && "), result: "failed" }];
+      }
     }
-    const reached = part.joint === "&&" ? exit === 0 && i >= start && parts.slice(start, i).every(isSetup) : part.joint !== "||";
-    return reached ? [{ name, result: "ran" }] : [];
+    const from = parts.findLastIndex(({ joint }, at) => at <= i && (joint === ";" || joint === "&" || at === 0));
+    const before = parts.slice(from, i + 1);
+    if (before.some(({ joint }, at) => at > 0 && joint === "||")) return [];
+    const sure = before.every(({ joint }, at) => at === 0 || joint === "|") || fine && from === start && final.every(({ joint }) => joint !== "||") || before.every((each, at) => at === before.length - 1 || before[at + 1].joint === "|" || harmless(each, moved));
+    return sure ? [{ name, result: "ran" }] : [];
   });
+}
+var SILENT = new Set(" cd pushd popd export unset set source . rm mkdir touch cp mv ln chmod sleep wait true false exit test [ ls pwd wc date which stat du kill pkill".split(" "));
+var READERS = /* @__PURE__ */ new Set(["cat", "sed", "head", "tail", "grep", "rg", "awk"]);
+var OLD_OUTPUT = /\.(?:log|txt|out)\b|\/tmp\/|\*|\$/;
+var isToFile = ({ words }) => words.some((word) => /^(?:1|&)?>/.test(word) && !/^1?>&2/.test(word));
+function hasNoTotal(part) {
+  const said2 = bare(part.words);
+  const words = said2[0] === "uv" && said2[1] === "run" ? said2.slice(2) : said2;
+  const first = last(words[0] ?? "");
+  if (words.some((word) => NESTED.test(word))) return false;
+  if (SILENT.has(first) || isToFile(part)) return true;
+  const has = (word) => words.some((each) => word.test(each));
+  if (first === "echo" || first === "printf") return !has(/pass|fail|error/i);
+  if (first === "git") return !has(/^cat-file$|^--(?:format|pretty)|^[^-].*:/);
+  if (first === "sed" && has(/^-i/)) return true;
+  if (/^(?:grep|rg)$/.test(first) && has(/^-[a-zA-Z]*[nrRclH]/)) return true;
+  if (READERS.has(first)) return !has(OLD_OUTPUT);
+  if (runnerOf(first) !== -1) return true;
+  return INTERPRETERS.has(first) && words.slice(1, 3).some((word) => /^-[ce]?$/.test(word)) && !has(/subprocess|exec|spawn|system/);
+}
+var ENDS = /* @__PURE__ */ new Set(["tail", "cat", "tee", "cut"]);
+var FILTERS = /* @__PURE__ */ new Set(["head", "grep", "egrep", "rg", "sed", "awk", "tr", "sort", "uniq", "less"]);
+function totalsIn(command) {
+  const { parts, whole } = split(command);
+  if (!whole || blocks(parts).includes(true)) return [];
+  const found = [];
+  let owner;
+  for (const part of parts) {
+    const name = checkName(part);
+    const first = last(firstWord(part));
+    if (part.joint === "|") {
+      if (name !== void 0 || !ENDS.has(first) && !FILTERS.has(first)) return [];
+      if (owner && FILTERS.has(first)) owner.cut = true;
+    } else if (name !== void 0) {
+      if (isToFile(part)) return [];
+      const check = { name, cut: false };
+      found.push(check);
+      owner = check;
+    } else if (hasNoTotal(part)) owner = void 0;
+    else return [];
+  }
+  if (found.length < 2) return found;
+  const runners = found.map(({ name }) => runnerOf(name));
+  return found.filter((_, i) => runners[i] !== -1 && runners.indexOf(runners[i]) === runners.lastIndexOf(runners[i]));
 }
 
 // src/model/action.ts
@@ -407,9 +574,13 @@ function shorten(field, value) {
   if (field === "url") return site(value) ?? "";
   return value;
 }
-var site = (address) => /^[a-z][a-z0-9+.-]*:\/\/(?:[^/?#]*@)?([^/?#@]+)/i.exec(address)?.[1];
-function describeRequest(action, resource) {
-  const what = resource === void 0 ? "" : action === "shell" || action === "bash" ? commandName(resource) : site(resource) ?? resource;
+function site(address) {
+  const [, host = "", rest = ""] = /^\s*(?:[a-z][a-z0-9+.-]*:\/\/)?(?:[^/?#\s]*@)?([^/?#\s]*)(.*)/is.exec(address) ?? [];
+  if (!/^(?:localhost|[\w-]+(?:\.[\w-]+)+)(?::\d{1,5})?$/.test(host)) return void 0;
+  return rest.includes("@") && (host.includes(":") || !host.includes(".")) ? void 0 : host;
+}
+function describeRequest(action, resource = "") {
+  const what = action === "shell" || action === "bash" ? commandName(resource) : action === "webfetch" || resource.includes("://") ? site(resource) ?? "" : resource.split("?")[0];
   return oneLine(`${action} ${what}`, MAX_DETAIL);
 }
 
@@ -419,71 +590,47 @@ function toolsOf(message) {
   return message.content.filter((part) => part.type === "tool");
 }
 
-// src/model/summary.ts
-var MAX_LENGTH2 = 2e4;
-var COLOUR = /\u001b\[[\d;]*m/g;
-var RUNNERS2 = [
-  {
-    name: /\b(?:vitest|jest)\b/,
-    failed: /^\s*(?:Test Files|Test Suites:|Tests:?)\s+(?:.*\D)?[1-9]\d* failed\b/m,
-    passed: [/^\s*(?:Test Files|Test Suites:)\s+(?:.*\D)?[1-9]\d* passed\b/m, /^\s*Tests:?\s+(?:.*\D)?[1-9]\d* passed\b/m]
-  },
-  {
-    name: /\bpytest\b/,
-    failed: /^[=\s]*(?:\d+ \w+, )*[1-9]\d* (?:failed|errors?)\b.* in [\d.]+s\b/m,
-    passed: [/^[=\s]*(?:\d+ \w+, )*[1-9]\d* passed\b.* in [\d.]+s\b/m]
-  },
-  { name: /\bruff\b/, failed: /^Found [1-9]\d* errors?\b(?! in )/m, passed: [/^All checks passed!$/m] },
-  { name: /\bmypy\b/, failed: /^Found [1-9]\d* errors? in /m, passed: [/^Success: no issues found in /m] },
-  { name: /\btsc\b/, failed: /\berror TS\d+: /, passed: [] },
-  { name: /^cargo\b/, failed: /^test result: FAILED\./m, passed: [] },
-  { name: /^go\b/, failed: /^--- FAIL: |^FAIL\t/m, passed: [] },
-  { name: /\bmocha\b/, failed: /^\s+[1-9]\d* failing$/m, passed: [] },
-  // `node --test` is no name of its own.
-  { name: /(?!)/, failed: /^(?:ℹ|#) fail [1-9]/m, passed: [/^(?:ℹ|#) pass [1-9]/m, /^(?:ℹ|#) fail 0$/m] }
-];
-var hasOwnTotal = (name) => RUNNERS2.some((runner) => runner.name.test(name));
-function summaryOf(output, name = "") {
-  const text2 = output.slice(-MAX_LENGTH2).replace(COLOUR, "");
-  const runners = hasOwnTotal(name) ? RUNNERS2.filter((runner) => runner.name.test(name)) : RUNNERS2;
-  if (runners.some(({ failed }) => failed.test(text2))) return "failed";
-  return runners.some(({ passed }) => passed.length > 0 && passed.every((each) => each.test(text2))) ? "ok" : void 0;
-}
-
 // src/server/deeds.ts
 var EDITS = /* @__PURE__ */ new Set(["edit", "write", "patch"]);
 var QUIET = /* @__PURE__ */ new Set([...EDITS, "read", "glob", "grep", "list", "todowrite", "webfetch", "websearch", "skill", "question", "subagent"]);
 var ENDED = /* @__PURE__ */ new Set(["completed", "exited"]);
 function deedsOf(message) {
   const { created } = message.time;
-  if (message.type === "shell") return [{ kind: "run", at: created, checks: checks(message.command, message, () => "") }];
-  const tools = toolsOf(message).filter((tool) => tool.state.status === "completed");
-  const edits = tools.filter((tool) => EDITS.has(tool.name));
-  const runs = tools.filter((tool) => !QUIET.has(tool.name)).map((tool) => ({
+  if (message.type === "shell") return [{ kind: "run", at: created, checks: checks(message.command, message) }];
+  const tools = toolsOf(message);
+  const edits = tools.filter((tool) => EDITS.has(tool.name) && tool.state.status === "completed");
+  const runs = tools.filter((tool) => !QUIET.has(tool.name) && STARTED.has(tool.state.status)).map((tool) => ({
     kind: "run",
     at: startOf(tool),
-    checks: tool.name === "shell" ? checks(tool.state.input?.command, tool.state.metadata, () => said(tool)) : []
+    checks: tool.name === "shell" && tool.state.status === "completed" ? checks(tool.state.input?.command, tool.state.metadata, said(tool)) : []
   }));
   const seen = strings(message.snapshot?.files);
-  const files = seen.length > 0 ? seen : edits.flatMap(edited);
+  const written = edits.flatMap(edited);
+  const files = seen.length > 0 ? seen : written;
   if (files.length === 0) return runs;
-  const at = Math.max(created, ...edits.map(startOf), ...seen.length > 0 ? runs.filter((run) => run.checks.length === 0).map((run) => run.at) : []);
-  return [{ kind: "change", at, files }, ...runs];
+  const at = Math.max(created, ...edits.map(startOf));
+  const others = seen.every((file) => written.some((each) => isSame(file, each))) ? [] : runs.filter((run) => run.checks.length === 0);
+  if (others.length === 0) return [{ kind: "change", at, files }, ...runs];
+  return [{ kind: "change", at: Math.max(at, ...others.map((run) => run.at)), files, loose: true }, ...runs];
 }
+var STARTED = /* @__PURE__ */ new Set(["completed", "running", "error"]);
 var startOf = ({ time }) => time.ran ?? time.created;
+function isSame(file, other) {
+  const [a, b] = [file, other].map((each) => each.replaceAll("\\", "/").replace(/^\.\//, ""));
+  return a === b || b.endsWith(`/${a}`) || a.endsWith(`/${b}`);
+}
 function checks(command, ended, output) {
   if (typeof command !== "string") return [];
-  const found = checksOf(command, ENDED.has(ended?.status) && typeof ended?.exit === "number" ? ended.exit : void 0);
-  if (found.some((check) => check.result !== "ran")) return found;
-  const names = checksIn(command);
-  const known = names.filter((name) => names.length === 1 || hasOwnTotal(name) && names.filter((each) => each === name).length === 1);
-  if (known.length === 0) return found;
-  const text2 = output();
-  const totals = new Map(known.map((name) => [name, summaryOf(text2, name)]));
-  return names.flatMap((name) => {
-    const result = totals.get(name);
-    return result ? [{ name, result }] : found.filter((check) => check.name === name).slice(0, 1);
-  });
+  const exit = ENDED.has(ended?.status) && typeof ended?.exit === "number" ? ended.exit : void 0;
+  const found = checksOf(command, exit, output);
+  if (output === void 0 || found.length > 0 && found.every((check) => check.result !== "ran")) return found;
+  const told = /* @__PURE__ */ new Map();
+  for (const { name, cut } of totalsIn(command)) {
+    const result = summaryOf(output, name, cut);
+    if (result === "failed" || result === "ok" && exit === 0) told.set(name, { name, result });
+  }
+  const checks2 = found.map((check) => check.result === "ran" ? told.get(check.name) ?? check : check);
+  return [...checks2, ...[...told.values()].filter(({ name }) => found.every((check) => check.name !== name))];
 }
 var said = ({ state }) => Array.isArray(state.content) ? state.content.map((part) => typeof part?.text === "string" ? part.text : "").join("\n") : "";
 function edited({ state }) {
@@ -742,7 +889,10 @@ ${INSTRUCTION}`;
 
 // src/server/watch.ts
 var COALESCE_MS = 150;
+var STORED_MS = 50;
 var RETRY_MS = 1e3;
+var MAX_BREAKS = 3;
+var STEADY_MS = 5e3;
 var TYPES = [
   "session.execution.started",
   "session.execution.succeeded",
@@ -755,6 +905,8 @@ var TYPES = [
   "session.created",
   "session.deleted",
   "session.renamed",
+  "session.shell.started",
+  "session.shell.ended",
   "session.inbox.delivered",
   "session.compaction.started",
   "session.compaction.ended",
@@ -767,21 +919,36 @@ var TYPES = [
   "form.replied",
   "form.cancelled"
 ];
-var ENDS = /* @__PURE__ */ new Set(["session.execution.succeeded", "session.execution.failed", "session.execution.interrupted"]);
-var KNOWN = new Set(TYPES);
+var ENDS2 = /* @__PURE__ */ new Set(["session.execution.succeeded", "session.execution.failed", "session.execution.interrupted"]);
+var KNOWN2 = new Set(TYPES);
 function startWatch(ctx, handlers) {
   const controller = new AbortController();
   const { signal } = controller;
   const timers = /* @__PURE__ */ new Map();
   const news = /* @__PURE__ */ new Set();
+  const latest = /* @__PURE__ */ new Map();
+  const parents = /* @__PURE__ */ new Map();
   const notify = (sessionID) => {
-    if (signal.aborted || timers.has(sessionID)) return;
+    if (signal.aborted) return;
+    latest.set(sessionID, Date.now());
+    if (!timers.has(sessionID)) wait(sessionID);
+  };
+  const wait = (sessionID) => {
     timers.set(
       sessionID,
       setTimeout(() => {
         timers.delete(sessionID);
+        const late = Date.now() - (latest.get(sessionID) ?? 0) < STORED_MS;
+        if (late) wait(sessionID);
+        else latest.delete(sessionID);
         guard("server.notify", () => {
-          if (news.delete(sessionID)) handlers.touch(sessionID);
+          const parent = parents.get(sessionID);
+          if (parent !== void 0) handlers.born(parent);
+          if (news.has(sessionID)) handlers.touch(sessionID);
+          if (!late) {
+            parents.delete(sessionID);
+            news.delete(sessionID);
+          }
           handlers.changed(sessionID);
         }, void 0);
       }, COALESCE_MS)
@@ -792,10 +959,10 @@ function startWatch(ctx, handlers) {
     const call = text(data.id) ?? "";
     if (type === "session.tool.called" && listOf(data.input)) writing.add(call);
     if (type === "session.tool.failed") writing.delete(call);
-    return type === "session.compaction.started" || ENDS.has(type) || type === "session.tool.success" && writing.delete(call);
+    return type === "session.compaction.started" || ENDS2.has(type) || type === "session.tool.success" && writing.delete(call);
   };
   const take = ({ type, data = {}, location }) => {
-    if (!KNOWN.has(type)) return;
+    if (!KNOWN2.has(type)) return;
     const sessionID = text(data.sessionID) ?? text(data.form?.sessionID);
     if (sessionID === void 0) return;
     const known = handlers.above(sessionID);
@@ -806,24 +973,34 @@ function startWatch(ctx, handlers) {
     const above = parent === void 0 ? known : [...known, parent, ...handlers.above(parent)];
     if (location?.directory !== ctx.location.directory && known.length === 0 && (parent === void 0 || handlers.above(parent).length === 0)) return;
     news.add(sessionID);
+    if (type === "session.created" && parent !== void 0) parents.set(sessionID, parent);
     if (worthKeeping(type, data)) handlers.remember(sessionID);
     for (const id of /* @__PURE__ */ new Set([sessionID, ...above])) notify(id);
+  };
+  let breaks = 0;
+  let steady;
+  const works = () => {
+    breaks = 0;
+    guard("server.events", () => {
+    }, void 0);
   };
   void (async () => {
     for (let again = false; !signal.aborted; again = true) {
       if (again) guard("server.missed", () => handlers.missed().forEach(notify), void 0);
+      steady = setTimeout(works, STEADY_MS);
       try {
         for await (const event of ctx.event.subscribe({ types: TYPES, signal })) {
           if (signal.aborted) return;
-          guard("server.events", () => {
-          }, void 0);
+          works();
           guard("server.event", () => take(event), void 0);
         }
       } catch (error) {
-        guard("server.events", () => {
-          throw error;
-        }, void 0);
+        if (++breaks >= MAX_BREAKS)
+          guard("server.events", () => {
+            throw error;
+          }, void 0);
       }
+      clearTimeout(steady);
       if (signal.aborted) return;
       await new Promise((resolve) => setTimeout(resolve, RETRY_MS));
     }
@@ -831,6 +1008,7 @@ function startWatch(ctx, handlers) {
   return {
     close() {
       controller.abort();
+      clearTimeout(steady);
       for (const timer of timers.values()) clearTimeout(timer);
       timers.clear();
     }

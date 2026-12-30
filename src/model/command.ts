@@ -1,6 +1,7 @@
 // What a shell command may say on the screen: the program and what it is asked to do. Its other
 // words may carry a password or a key, so only words known to be harmless are ever taken.
 
+import { runnerOf } from "./summary"
 import type { Check } from "./types"
 
 /** Longer commands are read up to here. */
@@ -14,11 +15,17 @@ const VERBS: ReadonlySet<string> = new Set(
 const RUNNERS: ReadonlySet<string> = new Set(["run", "exec", "dlx", "compose"])
 /** Programs that run the file they are given. */
 const INTERPRETERS: ReadonlySet<string> = new Set("node bun deno tsx ts-node python python3 ruby php perl sh bash zsh".split(" "))
+/** Others a line may go on with. Any other word in that place may be a piece of something misread. */
+const KNOWN: ReadonlySet<string> = new Set([
+  ...VERBS,
+  ...INTERPRETERS,
+  ..."awk bat bc cat chmod chown clang cmake column convert cp curl cut date dd df diff dig du echo eslint expr fd file find gcc gofmt grep gunzip gzip head hyperfine jest join jq kill less ln ls lsof mktemp mkdir mocha mv mypy mysql mysqldump nc nl openssl oxlint paste ping pgrep pkill playwright prettier printf ps psql pwd pyright pytest read readlink realpath redis-cli rg rm rmdir rsync ruff scp sed seq sha256sum shellcheck sleep sort sqlite3 ssh stat strings stylelint sudo tac tail tar tee test touch tr tree tsc umask uniq unzip vault vim vitest wait watch wc wget which whoami xargs xxd yq zip".split(" "),
+])
 /** They only prepare the ground for the command that matters. */
 const SETUP: ReadonlySet<string> = new Set(["cd", "pushd", "export", "unset", "set", "source", "."])
 /** They run the command that follows them. */
 const WRAPPERS: ReadonlySet<string> = new Set(["env", "time", "timeout", "command", "exec", "nohup"])
-const KEYWORDS: ReadonlySet<string> = new Set(["if", "then", "else", "elif", "fi", "for", "while", "until", "do", "done", "case", "esac", "select", "function"])
+export const KEYWORDS: ReadonlySet<string> = new Set(["if", "then", "else", "elif", "fi", "for", "while", "until", "do", "done", "case", "esac", "select", "function"])
 
 const PROGRAM = /^[A-Za-z_][\w.+-]{0,29}$/
 /** `test`, `test:e2e`: letters first, so that no key looks like one. */
@@ -32,16 +39,24 @@ export interface Part {
   joint: Joint
   words: string[]
 }
+export interface Line {
+  parts: Part[]
+  /** Whether everything that was opened was closed: if not, what looks like a command may be a piece of a text. */
+  whole: boolean
+}
+
+/** What opens inside something else, by what closes it. `$'` is the quote where a backslash counts. */
+type Open = "'" | "$'" | '"' | "`" | ")" | "))" | "}"
 
 /** The commands of a line, with their words as written. What is quoted, nested or in a here-document is never split. */
-export function split(command: string): Part[] {
+export function split(command: string): Line {
   const text = command.slice(0, MAX_LENGTH)
+  let whole = text.length === command.length
   const parts: Part[] = []
   let part: Part = { joint: "", words: [] }
   let word = ""
-  /** What closes each thing that is open. */
-  const open: string[] = []
-  const documents: string[] = []
+  const open: Open[] = []
+  const documents: { end: string; tabs: boolean }[] = []
   const endWord = () => {
     if (word !== "") part.words.push(word)
     word = ""
@@ -57,48 +72,76 @@ export function split(command: string): Part[] {
     const char = text[i]!
     const next = text[i + 1]
     const inside = open.at(-1)
+    const take = (length: number) => {
+      word += text.slice(i, i + length)
+      i += length - 1
+    }
     if (inside === "'") {
       if (char === "'") open.pop()
-      word += char
+      take(1)
     } else if (char === "\\") {
+      // `"C:\\a\\"` ends there for PowerShell and goes on for the others.
+      if (inside === '"' && next === '"' && /["\s=][A-Za-z]:\\[^"]*$|^"?[A-Za-z]:\\[^"]*$/.test(word.slice(-300))) whole = false
       // At the end of a line it joins it to the next one.
-      if (next !== "\n") word += char + (next ?? "")
-      i++
-    } else if (char === inside) {
+      if (next === "\n") i++
+      else take(2)
+    } else if (inside === "$'") {
+      if (char === "'") open.pop()
+      take(1)
+    } else if (inside === "))" ? text.startsWith("))", i) : char === inside) {
       open.pop()
-      word += char
+      take(inside!.length)
+    } else if (text.startsWith("$((", i)) {
+      open.push("))")
+      take(3)
     } else if (char === "$" && (next === "(" || next === "{")) {
       open.push(next === "(" ? ")" : "}")
-      word += char + next
-      i++
-    } else if (char === "`" || (inside !== '"' && (char === '"' || char === "'" || char === "("))) {
+      take(2)
+    } else if (char === "$" && next === "'" && inside !== '"') {
+      open.push("$'")
+      take(2)
+    } else if (char === "`") {
+      open.push("`")
+      take(1)
+    } else if (inside !== '"' && (char === '"' || char === "'" || char === "(")) {
       open.push(char === "(" ? ")" : char)
-      word += char
-    } else if (inside !== undefined) word += char
-    else if (char === "\n") {
-      endPart(";")
-      for (const end of documents.splice(0)) i = after(text, i, end)
-    } else if (/\s/.test(char)) endWord()
+      take(1)
+    } else if ((inside === undefined || inside === ")" || inside === "`") && text.startsWith("<<", i)) {
+      if (text[i + 2] === "<") {
+        i += 2
+        if (inside === undefined) endWord()
+        continue
+      }
+      const found = /^<<(-?)[ \t]*(?:'([^'\n]+)'|"([^"\n]+)"|((?:\\?[\w.+-])+))/.exec(text.slice(i, i + 200))
+      if (found) documents.push({ end: found[2] ?? found[3] ?? found[4]!.replaceAll("\\", ""), tabs: found[1] === "-" })
+      else whole = false
+      if (inside === undefined) endWord()
+      i += (found?.[0].length ?? 2) - 1
+    } else if (char === "\n" && (inside === undefined || inside === ")" || inside === "`")) {
+      if (inside === undefined) endPart(";")
+      else word += char
+      for (const document of documents.splice(0)) {
+        const end = after(text, i, document)
+        if (end === undefined) whole = false
+        i = end ?? text.length
+      }
+    } else if (inside !== undefined) take(1)
+    else if (/\s/.test(char)) endWord()
     else if (char === "#" && word === "") i = lineEnd(text, i) - 1
-    else if (char === "<" && next === "<" && text[i + 2] !== "<") {
-      const [all, end] = /^<<-?\s*["']?([^\s"';&|<>]*)["']?/.exec(text.slice(i, i + 100))!
-      endWord()
-      documents.push(end!)
-      i += all.length - 1
-    } else if (char === ";") endPart(";")
+    else if (char === ";") endPart(";")
     // `2>&1` and `&>file` join nothing.
-    else if (char === "&" && next !== "&" && (word.endsWith(">") || word.endsWith("<") || next === ">")) word += char
+    else if (char === "&" && next !== "&" && (word.endsWith(">") || word.endsWith("<") || next === ">")) take(1)
     else if (char === "&" || char === "|") {
       const twice = next === char
       endPart((twice ? char + char : char) as Joint)
       if (twice || next === "&") i++
-    } else word += char
+    } else take(1)
   }
-  // What is never closed can't be told apart.
+  if (open.length > 0 || documents.length > 0) whole = false
   endPart(";")
   // `npm test &` leaves it running: what follows, even nothing, does not wait for it.
   if (part.joint === "&") parts.push(part)
-  return parts
+  return { parts, whole }
 }
 
 const lineEnd = (text: string, from: number) => {
@@ -106,18 +149,20 @@ const lineEnd = (text: string, from: number) => {
   return end === -1 ? text.length : end
 }
 
-/** Where the here-document that starts after `at` ends. */
-function after(text: string, at: number, end: string): number {
+/** Where the here-document that starts after `at` ends, if it does. */
+function after(text: string, at: number, { end, tabs }: { end: string; tabs: boolean }): number | undefined {
   for (let from = at + 1; from < text.length; ) {
     const to = lineEnd(text, from)
-    if (text.slice(from, to).trim() === end) return to
+    const line = text.slice(from, to)
+    // The end of its line is still to be read: it ends the command too.
+    if ((tabs ? line.replace(/^\t+/, "") : line) === end) return to - 1
     from = to + 1
   }
-  return text.length
+  return undefined
 }
 
 /** The words of a command without what goes before its program. */
-function bare(words: readonly string[]): string[] {
+export function bare(words: readonly string[]): string[] {
   const rest = [...words]
   for (;;) {
     while (ASSIGNMENT.test(rest[0] ?? "")) rest.shift()
@@ -155,46 +200,179 @@ export function partName({ words }: Part): string {
 
 /** A command as it may be shown: `npm test`, `git commit`, `curl`. "" when it can't be told. */
 export function commandName(command: string): string {
-  const parts = split(command)
+  const { parts, whole } = split(command)
   const main = parts.find((part) => !isSetup(part)) ?? parts.find(({ words }) => bare(words).length > 0)
-  return main ? partName(main) : ""
+  if (!main) return ""
+  // The very first word is a program for sure. One further on is only when all before it was read well.
+  const [program] = bare(main.words)
+  const first = main === parts[0] && program === main.words[0]
+  return first || (whole && KNOWN.has(last(program!))) ? partName(main) : ""
 }
 
 /** Names that say something is being checked. */
 const CHECK = /(?:^|[ :_.-])(?:tests?|checks?|lint|typecheck|build|verify|vet|clippy|tsc|vitest|jest|mocha|ava|pytest|unittest|eslint|biome|oxlint|stylelint|ruff|mypy|pyright|flake8|pylint|playwright|cypress|phpunit|phpstan|pest|rspec|rubocop|shellcheck|ctest|e2e|spec)(?:$|[ :_.-])/
 /** `test -f x` asks about a file, and `git check-ignore` about a path. */
 const NO_CHECK = /^(?:test|git)(?: |$)/
+/** Asked for this, a tool checks nothing. */
+const ASIDE: ReadonlySet<string> = new Set(["--version", "-V", "--help", "-h", "--init", "--dry-run", "--collect-only", "install", "codegen", "show-report"])
 
 const checkName = (part: Part) => {
   const name = partName(part)
-  return CHECK.test(name) && !NO_CHECK.test(name) ? name : undefined
+  if (!CHECK.test(name) || NO_CHECK.test(name) || part.words.some((word) => ASIDE.has(word))) return undefined
+  // It rewrites the files, unless it is told only to look.
+  if (/\bruff$/.test(name) && part.words.includes("format") && !part.words.some((word) => word === "--check" || word === "--diff")) return undefined
+  return name
 }
 
-/** The names of all the checks written in a command, whether they ran or not. */
-export const checksIn = (command: string): string[] => split(command).flatMap((part) => checkName(part) ?? [])
+const OPENS: ReadonlySet<string> = new Set(["if", "for", "while", "until", "case", "select", "function", "{"])
+const CLOSES: ReadonlySet<string> = new Set(["fi", "done", "esac", "}"])
+
+/** Which parts are in an `if`, a loop or a function: they may run many times or never. */
+function blocks(parts: readonly Part[]): boolean[] {
+  let depth = 0
+  return parts.map(({ words }) => {
+    const [first = ""] = words
+    const inside = depth > 0
+    if (CLOSES.has(first)) depth = Math.max(0, depth - 1)
+    // `f() {`
+    else if (OPENS.has(first) || words.at(-1) === "{") depth++
+    return inside || depth > 0
+  })
+}
+
+const NESTED = /\$\(|`/
+const firstWord = ({ words }: Part) => bare(words)[0] ?? ""
+const stopsOnError = ({ words }: Part) => words[0] === "set" && words.some((word) => /^-[a-z]*e/.test(word) || word === "errexit")
+/** What a shell writes when there is no such folder. */
+const NO_FOLDER = /(?:^|[\s:])cd: /m
+
+/** 124 is `timeout`'s, and from 128 on something else stopped it. */
+const wasStopped = (exit: number) => exit === 124 || exit >= 128
+/** The command was not found or could not be started. */
+const neverRan = (exit: number) => exit >= 125 && exit <= 127
 
 /**
  * The checks a finished command made. Its exit code, when known, speaks only for the commands after
  * the last `;`, joined by nothing but `&&`; of any other it is only said that it ran, if it surely did.
  */
-export function checksOf(command: string, exit?: number): Check[] {
-  const parts = split(command)
+export function checksOf(command: string, exit?: number, output?: string): Check[] {
+  const { parts, whole } = split(command)
+  if (!whole) {
+    // Past the first one it may be a piece of a text.
+    const name = parts[0] && checkName(parts[0])
+    return name === undefined ? [] : [{ name, result: "ran" }]
+  }
+  const block = blocks(parts)
+  const fine = exit === 0
+  /** Whether it can't have failed. Of `cd` it is known by what was written. */
+  const harmless = (part: Part, cd: boolean) => {
+    const first = firstWord(part)
+    if (first === "cd") return cd && !part.words.some((word) => word.includes(">"))
+    return ["", "set", "export", "unset", "echo", "true"].includes(first) && !part.words.some((word) => NESTED.test(word))
+  }
+  const noFolder = output !== undefined && NO_FOLDER.test(output)
+  const moved = output !== undefined && !noFolder
+
+  /** For each: whether nothing before its `;` can have ended the whole command. */
+  const reachable: boolean[] = []
+  let strict = false
+  let open = true
+  for (const [i, part] of parts.entries()) {
+    // Within a line the joints decide, not this.
+    reachable.push([";", "&", ""].includes(part.joint) ? open : reachable[i - 1]!)
+    if (stopsOnError(part)) strict = true
+    // `exit 1` is not what ended one that went well. It may come after a `then`.
+    const exits = part.words.findIndex((word) => word === "exit" || word === "return")
+    if ((exits !== -1 && !(fine && /^[1-9]/.test(part.words[exits + 1] ?? ""))) || ["eval", "trap"].includes(firstWord(part))) open = false
+    if (strict && !fine && !harmless(part, !noFolder)) open = false
+  }
+
   const start = Math.max(0, parts.findLastIndex(({ joint }) => joint === ";" || joint === "&"))
   const final = parts.slice(start)
-  const spoken = exit !== undefined && final.every(({ joint }, i) => i === 0 || joint === "&&")
+  const straight = final.every(({ joint }, i) => i === 0 || joint === "&&")
+  const spoken = exit !== undefined && straight && reachable[start] === true && !block[start]
   const main = final.filter((part) => !isSetup(part))
   // Of several in a row, one that failed can only be told when all of them are checks.
-  const failed = spoken && exit !== 0 && main.every((part) => checkName(part) !== undefined)
+  const blamed = spoken && !fine && main.every((part) => checkName(part) !== undefined) && final.every((part) => !isSetup(part) || harmless(part, !noFolder))
 
   return parts.flatMap((part, i): Check[] => {
     const name = checkName(part)
-    if (name === undefined) return []
+    if (name === undefined || block[i] || !reachable[i]) return []
     if (spoken && i >= start) {
-      if (exit === 0) return [{ name, result: "ok" }]
-      if (failed) return part === main[0] ? [{ name: main.map(checkName).join(" && "), result: "failed" }] : []
+      if (fine) return [{ name, result: "ok" }]
+      if (neverRan(exit)) return []
+      if (blamed) {
+        if (part !== main[0]) return []
+        return wasStopped(exit) ? [{ name, result: "ran" }] : [{ name: main.map(checkName).join(" && "), result: "failed" }]
+      }
     }
-    // It is sure to have run when nothing before could stop it: after `cd web &&`, if all went well in the end.
-    const reached = part.joint === "&&" ? exit === 0 && i >= start && parts.slice(start, i).every(isSetup) : part.joint !== "||"
-    return reached ? [{ name, result: "ran" }] : []
+    // From the last `;` before it to where it is, or to the end of its line.
+    const from = parts.findLastIndex(({ joint }, at) => at <= i && (joint === ";" || joint === "&" || at === 0))
+    const before = parts.slice(from, i + 1)
+    if (before.some(({ joint }, at) => at > 0 && joint === "||")) return []
+    // After `a &&` it ran when all went well in the end, or when `a` can't have failed.
+    const sure = before.every(({ joint }, at) => at === 0 || joint === "|") || (fine && from === start && final.every(({ joint }) => joint !== "||")) || before.every((each, at) => at === before.length - 1 || before[at + 1]!.joint === "|" || harmless(each, moved))
+    return sure ? [{ name, result: "ran" }] : []
   })
+}
+
+/** They write nothing that looks like a total. */
+const SILENT: ReadonlySet<string> = new Set(" cd pushd popd export unset set source . rm mkdir touch cp mv ln chmod sleep wait true false exit test [ ls pwd wc date which stat du kill pkill".split(" "))
+const READERS: ReadonlySet<string> = new Set(["cat", "sed", "head", "tail", "grep", "rg", "awk"])
+/** What a file with an old total may be called. */
+const OLD_OUTPUT = /\.(?:log|txt|out)\b|\/tmp\/|\*|\$/
+/** Whether what it writes goes to a file. */
+const isToFile = ({ words }: Part) => words.some((word) => /^(?:1|&)?>/.test(word) && !/^1?>&2/.test(word))
+
+/** Whether nothing it writes can be taken for a tool's total. Those start their line: no search or `git diff` gives one so. */
+function hasNoTotal(part: Part): boolean {
+  const said = bare(part.words)
+  // What `uv run` runs is what counts.
+  const words = said[0] === "uv" && said[1] === "run" ? said.slice(2) : said
+  const first = last(words[0] ?? "")
+  if (words.some((word) => NESTED.test(word))) return false
+  if (SILENT.has(first) || isToFile(part)) return true
+  const has = (word: RegExp) => words.some((each) => word.test(each))
+  if (first === "echo" || first === "printf") return !has(/pass|fail|error/i)
+  // With these it writes a file or a message as it is.
+  if (first === "git") return !has(/^cat-file$|^--(?:format|pretty)|^[^-].*:/)
+  if (first === "sed" && has(/^-i/)) return true
+  if (/^(?:grep|rg)$/.test(first) && has(/^-[a-zA-Z]*[nrRclH]/)) return true
+  if (READERS.has(first)) return !has(OLD_OUTPUT)
+  // Asked for something else, as in `ruff format`.
+  if (runnerOf(first) !== -1) return true
+  // A few lines of its own, most often to change a file.
+  return INTERPRETERS.has(first) && words.slice(1, 3).some((word) => /^-[ce]?$/.test(word)) && !has(/subprocess|exec|spawn|system/)
+}
+
+/** After a `|` they let the end through whole. */
+const ENDS: ReadonlySet<string> = new Set(["tail", "cat", "tee", "cut"])
+/** These leave lines out. */
+const FILTERS: ReadonlySet<string> = new Set(["head", "grep", "egrep", "rg", "sed", "awk", "tr", "sort", "uniq", "less"])
+
+/** The checks whose total may be in what a command wrote, when it can be told from any other's. `cut`: lines may be missing. */
+export function totalsIn(command: string): { name: string; cut: boolean }[] {
+  const { parts, whole } = split(command)
+  if (!whole || blocks(parts).includes(true)) return []
+  const found: { name: string; cut: boolean }[] = []
+  /** Whose the end of a pipe is. */
+  let owner: { cut: boolean } | undefined
+  for (const part of parts) {
+    const name = checkName(part)
+    const first = last(firstWord(part))
+    if (part.joint === "|") {
+      if (name !== undefined || (!ENDS.has(first) && !FILTERS.has(first))) return []
+      if (owner && FILTERS.has(first)) owner.cut = true
+    } else if (name !== undefined) {
+      if (isToFile(part)) return []
+      const check = { name, cut: false }
+      found.push(check)
+      owner = check
+    } else if (hasNoTotal(part)) owner = undefined
+    else return []
+  }
+  if (found.length < 2) return found
+  // With several, only those with a total like no other's.
+  const runners = found.map(({ name }) => runnerOf(name))
+  return found.filter((_, i) => runners[i] !== -1 && runners.indexOf(runners[i]!) === runners.lastIndexOf(runners[i]!))
 }
