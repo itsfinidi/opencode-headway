@@ -70,7 +70,7 @@
 </tr>
 </table>
 
-## 安装 · v0.1.0
+## 安装 · v0.2.0
 
 **已经装过 Headway？** 通过 npm 安装的，改为运行 `opencode plugin update opencode-headway`。从 GitHub 安装的或本地副本，请先移除：把之前所用命令中的 `add` 换成 `remove` 再运行，或从 `opencode.json(c)` 中删除其路径。
 
@@ -83,16 +83,16 @@ OpenCode Desktop 询问时请启用它：Headway 只需要调用它自己在服�
 如要固定到此版本，可改用：
 
 ```sh
-opencode plugin add github:itsfinidi/opencode-headway#v0.1.0
+opencode plugin add github:itsfinidi/opencode-headway#v0.2.0
 ```
 
 <details>
 <summary><strong>本地文件夹、ZIP 或手动安装</strong></summary>
 
-1. 将 [ZIP](https://github.com/itsfinidi/opencode-headway/archive/refs/tags/v0.1.0.zip) 解压到一个固定的文件夹，或克隆仓库。插件已构建好，无需用 npm 安装任何东西。
+1. 将 [ZIP](https://github.com/itsfinidi/opencode-headway/archive/refs/tags/v0.2.0.zip) 解压到一个固定的文件夹，或克隆仓库。插件已构建好，无需用 npm 安装任何东西。
 
    ```sh
-   git clone --branch v0.1.0 https://github.com/itsfinidi/opencode-headway.git
+   git clone --branch v0.2.0 https://github.com/itsfinidi/opencode-headway.git
    ```
 
 2. 在该文件夹中运行安装程序（Node.js 24 或更高版本）。查看预览并确认。

@@ -93,7 +93,7 @@ the maintainer's approval. Actions are pinned to a commit; Dependabot updates th
 a throwaway registry, in a disposable profile: it checks the single entry, the
 installed files, what OpenCode Desktop asks, the strip in both apps and the
 removal. Give it a specifier to try what is published:
-`node dev/check-install.mjs github:itsfinidi/opencode-headway#v0.1.0`.
+`node dev/check-install.mjs github:itsfinidi/opencode-headway#v0.2.0`.
 
 Test the local installer in a fresh profile too: run `node scripts/install.mjs` with comments and another plugin in the
 config: check the preview, cancel and verify that nothing changed; confirm and

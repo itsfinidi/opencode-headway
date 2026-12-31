@@ -70,7 +70,7 @@ OpenCode Desktop と、ターミナルの OpenCode のための非公式プラ�
 </tr>
 </table>
 
-## インストール · v0.1.0
+## インストール · v0.2.0
 
 **すでに Headway を入れている場合：** npm で入れた場合は、代わりに `opencode plugin update opencode-headway` を実行します。GitHub から入れた場合やローカル版の場合は、先に削除してください。使用したコマンドの `add` を `remove` に置き換えて実行するか、`opencode.json(c)` からそのパスを削除します。
 
@@ -83,16 +83,16 @@ OpenCode Desktop に尋ねられたら有効にしてください。Headway に�
 このリリースに固定する場合は、代わりに次を実行します。
 
 ```sh
-opencode plugin add github:itsfinidi/opencode-headway#v0.1.0
+opencode plugin add github:itsfinidi/opencode-headway#v0.2.0
 ```
 
 <details>
 <summary><strong>ローカルフォルダー、ZIP、手動</strong></summary>
 
-1. [ZIP](https://github.com/itsfinidi/opencode-headway/archive/refs/tags/v0.1.0.zip) を移動しない場所に展開するか、リポジトリをクローンします。プラグインはビルド済みで、npm でのインストールは不要です。
+1. [ZIP](https://github.com/itsfinidi/opencode-headway/archive/refs/tags/v0.2.0.zip) を移動しない場所に展開するか、リポジトリをクローンします。プラグインはビルド済みで、npm でのインストールは不要です。
 
    ```sh
-   git clone --branch v0.1.0 https://github.com/itsfinidi/opencode-headway.git
+   git clone --branch v0.2.0 https://github.com/itsfinidi/opencode-headway.git
    ```
 
 2. そのフォルダーでインストーラーを実行します（Node.js 24 以降）。プレビューを確認して承認してください。

@@ -1,6 +1,6 @@
 {
   "name": "opencode-headway",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "repository": "github:itsfinidi/opencode-headway",
   "description": "OpenCode Headway — watch your agent's plan move forward, step by step, in OpenCode Desktop and in the terminal.",
   "keywords": ["opencode", "opencode-plugin", "desktop", "terminal", "tui", "plan", "progress", "todo", "subagents"],
