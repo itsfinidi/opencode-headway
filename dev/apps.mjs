@@ -63,8 +63,16 @@ export function desktop(ins, profile, compositor, shots) {
       await ins.action(button.key, "click")
     },
     async pressStrip() {
-      const strip = (await ins.elements()).find((each) => each.path.includes("opencode-headway") && STRIP.test(each.label ?? ""))
-      const [x, y, w, h] = strip.rect
+      const place = async () => (await ins.elements()).find((each) => each.path.includes("opencode-headway") && STRIP.test(each.label ?? "")).rect
+      // OpenCode slides it into place when a conversation starts and when the panel opens: a click meanwhile falls where it was.
+      let rect = await place()
+      for (let still = 0; still < 5; ) {
+        await sleep(50)
+        const now = await place()
+        still = now.every((each, i) => Math.abs(each - rect[i]) < 0.5) ? still + 1 : 0
+        rect = now
+      }
+      const [x, y, w, h] = rect
       await input("click", Math.round(x + w / 2), Math.round(y + h / 2 + 32))
     },
     async slash(command) {
