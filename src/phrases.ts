@@ -48,7 +48,8 @@ export function createPhrases(t: T): Phrases {
         return ""
     }
   }
-  const task = ({ tasks, current }: Progress) => oneLine(tasks[current ?? -1]?.text ?? "")
+  // The one in hand may be among those that are only counted.
+  const task = ({ tasks, current, total }: Progress) => (tasks[current ?? -1] ? oneLine(tasks[current!]!.text) : t("tasks", { count: total }))
   return {
     t,
     action,

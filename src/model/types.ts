@@ -5,6 +5,15 @@ export interface ListedTask {
   status: TaskStatus
 }
 
+/** The tasks of a list too long to show, only counted. Cancelled ones are in `hidden` alone. */
+export interface Rest {
+  hidden: number
+  done: number
+  /** Those in progress. */
+  active: number
+  total: number
+}
+
 /** One finished `todowrite` call: the whole list as the agent left it. */
 export interface PlanUpdate {
   /** The call's id. */
@@ -12,6 +21,7 @@ export interface PlanUpdate {
   /** When it finished, in milliseconds. */
   at: number
   tasks: readonly ListedTask[]
+  rest?: Rest
 }
 
 export interface Task extends ListedTask {
@@ -26,6 +36,7 @@ export interface Plan {
   startedAt: number
   updatedAt: number
   tasks: readonly Task[]
+  rest?: Rest
 }
 
 /** What a session is doing now. `detail` is short text of its own: a file's name, a command. */
@@ -90,7 +101,9 @@ export interface Progress {
   /** Finished tasks and all of them, cancelled ones left out. */
   done: number
   total: number
-  /** The task in hand, as an index of `tasks`. */
+  /** How many tasks are not in `tasks`: only the first ones are. */
+  more?: number
+  /** The task in hand, as an index of `tasks`. Absent when it is not among them. */
   current?: number
   action?: Action
   agents: readonly Agent[]

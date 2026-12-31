@@ -77,3 +77,12 @@ test("nothing moves with reduced motion, nor in what may be out of date", () => 
   expect(moving(draw(ready({ agents }), true))).toEqual([])
   expect(moving(draw(ready({ agents }, true)))).toEqual([])
 })
+
+test("tasks that don't fit are counted at the end", () => {
+  expect(texts(draw(ready({ more: 1 }))).at(-1)).toBe("y 1 tarea más")
+  expect(texts(draw(ready({ more: 4800 }))).at(-1)).toBe("y 4800 tareas más")
+})
+
+test("when the task in hand is one of those, the card says how many tasks there are", () => {
+  expect(texts(draw(ready({ current: undefined, action: undefined, total: 5000, more: 4800 })))).toContain("5000 tareas")
+})

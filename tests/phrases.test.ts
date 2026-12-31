@@ -36,7 +36,7 @@ test("a tool call becomes an action with a short detail", () => {
 })
 
 test("a long detail is cut at 60 characters, and a missing one is left out", () => {
-  const { detail } = describeTool("shell", { command: "x".repeat(90) })
+  const { detail } = describeTool("grep", { pattern: "x".repeat(90) })
   expect(detail).toHaveLength(60)
   expect(detail!.endsWith("…")).toBe(true)
   expect(describeTool("shell", {})).toEqual({ kind: "run" })

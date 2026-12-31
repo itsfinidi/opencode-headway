@@ -10,17 +10,20 @@ export function buildProgress(facts: Facts): Progress {
   const plan = buildPlan(facts.updates, stops)
   if (!plan) return { state: "none", strip: false, title, tasks: [], done: 0, total: 0, agents, waits }
 
-  const { tasks } = plan
-  const total = tasks.filter((task) => task.status !== "cancelled").length
-  const done = tasks.filter((task) => task.status === "completed").length
+  const { tasks, rest } = plan
+  const total = tasks.filter((task) => task.status !== "cancelled").length + (rest?.total ?? 0)
+  const done = tasks.filter((task) => task.status === "completed").length + (rest?.done ?? 0)
   const { state, strip } = stateOf(facts, plan, done === total)
   const progress: Progress = { state, strip: strip && total > 0, title, tasks, done, total, agents, waits }
+  if (rest) progress.more = rest.hidden
   if (state === "done") {
     if (!stoppedBetween(stops, plan.startedAt, plan.updatedAt)) progress.ms = plan.updatedAt - plan.startedAt
     return progress
   }
   const inHand = tasks.findIndex((task) => task.status === "in_progress")
-  progress.current = inHand !== -1 ? inHand : tasks.findIndex((task) => task.status === "pending")
+  // The one in hand may be among those that are only counted.
+  const current = inHand !== -1 || rest?.active ? inHand : tasks.findIndex((task) => task.status === "pending")
+  if (current !== -1) progress.current = current
   if (state === "working" && facts.action) progress.action = facts.action
   return progress
 }

@@ -1,5 +1,9 @@
-import type { ListedTask, Plan, PlanUpdate, Task, TaskStatus } from "./types"
+import { oneLine } from "./text"
+import type { ListedTask, Plan, PlanUpdate, Rest, Task, TaskStatus } from "./types"
 
+/** More than this is no plan anybody reads, and would only slow the apps down. */
+const MAX_TASKS = 200
+const MAX_TEXT = 500
 const STATUSES: ReadonlySet<unknown> = new Set<TaskStatus>(["pending", "in_progress", "completed", "cancelled"])
 
 /** The list in a `todowrite` call's input: OpenCode's own has it under `todos` and the one Headway adds under `tasks`. */
@@ -9,14 +13,28 @@ export function listOf(input: unknown): unknown[] | undefined {
   return [todos, tasks].find(Array.isArray)
 }
 
-/** The usable tasks of a `todowrite` call's input. A status OpenCode does not have counts as pending, as in its own list. */
-export function parseTasks(input: unknown): ListedTask[] {
-  return (listOf(input) ?? []).flatMap((todo: unknown) => {
-    if (typeof todo !== "object" || todo === null) return []
+/**
+ * The usable tasks of a `todowrite` call's input: the first ones and how many follow. A status
+ * OpenCode does not have counts as pending, as in its own list.
+ */
+export function parseList(input: unknown): { tasks: ListedTask[]; rest?: Rest } {
+  const tasks: ListedTask[] = []
+  const rest: Rest = { hidden: 0, done: 0, active: 0, total: 0 }
+  for (const todo of listOf(input) ?? []) {
+    if (typeof todo !== "object" || todo === null) continue
     const { content, status } = todo as { content?: unknown; status?: unknown }
-    if (typeof content !== "string" || content.trim() === "") return []
-    return [{ text: content, status: STATUSES.has(status) ? (status as TaskStatus) : "pending" }]
-  })
+    const text = typeof content === "string" ? oneLine(content.slice(0, MAX_TEXT * 4), MAX_TEXT) : ""
+    if (text === "") continue
+    const known = STATUSES.has(status) ? (status as TaskStatus) : "pending"
+    if (tasks.length < MAX_TASKS) tasks.push({ text, status: known })
+    else {
+      rest.hidden++
+      if (known !== "cancelled") rest.total++
+      if (known === "completed") rest.done++
+      if (known === "in_progress") rest.active++
+    }
+  }
+  return rest.hidden > 0 ? { tasks, rest } : { tasks }
 }
 
 /**
@@ -32,7 +50,7 @@ export function buildPlan(updates: readonly PlanUpdate[], stops: readonly number
     }
     const before = plan && match(plan.tasks, update.tasks)
     const tasks = update.tasks.map((task, index) => advance(before?.[index], task, update.at, stops))
-    plan = { startedAt: before && plan ? plan.startedAt : update.at, updatedAt: update.at, tasks }
+    plan = { startedAt: before && plan ? plan.startedAt : update.at, updatedAt: update.at, tasks, ...(update.rest ? { rest: update.rest } : {}) }
   }
   return plan
 }

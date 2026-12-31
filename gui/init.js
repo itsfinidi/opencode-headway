@@ -219,8 +219,9 @@ function describe(error) {
 }
 
 // src/model/text.ts
+var UNSEEN = /(?![\u200c\u200d])\p{Cf}/gu;
 function oneLine(text, max = Infinity) {
-  const line = text.replace(/[\s\p{Cc}]+/gu, " ").trim();
+  const line = text.replace(UNSEEN, "").replace(/[\s\p{Cc}]+/gu, " ").trim();
   const letters = [...line];
   return letters.length > max ? `${letters.slice(0, max - 1).join("").trimEnd()}…` : line;
 }
@@ -251,7 +252,7 @@ function createPhrases(t) {
         return "";
     }
   };
-  const task2 = ({ tasks, current }) => oneLine(tasks[current ?? -1]?.text ?? "");
+  const task2 = ({ tasks, current, total }) => tasks[current ?? -1] ? oneLine(tasks[current].text) : t("tasks", { count: total });
   return {
     t,
     action,
@@ -396,7 +397,8 @@ function panel(ui2, state, x, { now, calm }) {
     ].filter((each) => each !== null)),
     card(ui2, x, progress, sessionID, agents, now, moves),
     list(ui2, x, x.t("section.next"), next),
-    list(ui2, x, x.t("section.done"), done)
+    list(ui2, x, x.t("section.done"), done),
+    progress.more ? ui2.text(x.t("more", { count: progress.more }), { size: 12, color: "text-weaker" }) : null
   ].filter((each) => each !== null);
 }
 var message = (ui2, title, hint) => ui2.col({ w: "full", gap: 5 }, [

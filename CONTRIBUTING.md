@@ -43,6 +43,9 @@ Rules the code must keep:
 - OpenCode Desktop is asked for `server-rpc` only.
 - The list Headway adds keeps its tasks under `tasks`, not `todos` as OpenCode's
   own does: from `todos` OpenCode draws a second bar. Both are read.
+- Of a command only its name is shown (`npm test`), and of an address only the
+  site: the rest may carry a key. `src/model/command.ts` takes only words known to
+  be harmless, and says nothing when in doubt.
 - When OpenCode's own `todowrite` is on, it is used. `guide: false` turns off
   everything Headway adds to the agent.
 
@@ -82,7 +85,9 @@ say what was not checked.
 `npm run pack:plugin` builds Headway and packs a temporary folder, leaving the
 checkout private. Inspect `opencode-headway-<version>.tgz`: only `package.json`,
 `README.md`, `LICENSE` and the files of `server/`, `gui/` and `tui/` belong there.
-Creating the archive does not publish it. Never publish the checkout.
+Creating the archive does not publish it. Never publish the checkout. A GitHub
+release starts `.github/workflows/publish.yml`, which packs its tag and waits for
+the maintainer's approval. Actions are pinned to a commit; Dependabot updates them.
 
 `node dev/check-install.mjs` installs that archive with `opencode plugin add` from
 a throwaway registry, in a disposable profile: it checks the single entry, the

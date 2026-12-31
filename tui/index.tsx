@@ -243,6 +243,8 @@ var en = {
   "state.waiting.other": "Waiting for {{count}} subagents",
   "tasks.one": "{{count}} task",
   "tasks.other": "{{count}} tasks",
+  "more.one": "and {{count}} more task",
+  "more.other": "and {{count}} more tasks",
   "section.next": "Next",
   "section.done": "Done",
   "task.completed": "Done",
@@ -294,6 +296,8 @@ var es = {
   "state.waiting.other": "Esperando a {{count}} subagentes",
   "tasks.one": "{{count}} tarea",
   "tasks.other": "{{count}} tareas",
+  "more.one": "y {{count}} tarea más",
+  "more.other": "y {{count}} tareas más",
   "section.next": "Después",
   "section.done": "Hecho",
   "task.completed": "Hecha",
@@ -345,6 +349,8 @@ var fr = {
   "state.waiting.other": "En attente de {{count}} sous-agents",
   "tasks.one": "{{count}} tâche",
   "tasks.other": "{{count}} tâches",
+  "more.one": "et {{count}} autre tâche",
+  "more.other": "et {{count}} autres tâches",
   "section.next": "À suivre",
   "section.done": "Terminé",
   "task.completed": "Terminée",
@@ -396,6 +402,8 @@ var de = {
   "state.waiting.other": "Wartet auf {{count}} Unteragenten",
   "tasks.one": "{{count}} Aufgabe",
   "tasks.other": "{{count}} Aufgaben",
+  "more.one": "und {{count}} weitere Aufgabe",
+  "more.other": "und {{count}} weitere Aufgaben",
   "section.next": "Als Nächstes",
   "section.done": "Erledigt",
   "task.completed": "Erledigt",
@@ -447,6 +455,8 @@ var it = {
   "state.waiting.other": "In attesa di {{count}} subagenti",
   "tasks.one": "{{count}} attività",
   "tasks.other": "{{count}} attività",
+  "more.one": "e {{count}} altra attività",
+  "more.other": "e altre {{count}} attività",
   "section.next": "Da fare",
   "section.done": "Fatto",
   "task.completed": "Completata",
@@ -498,6 +508,8 @@ var br = {
   "state.waiting.other": "Esperando {{count}} subagentes",
   "tasks.one": "{{count}} tarefa",
   "tasks.other": "{{count}} tarefas",
+  "more.one": "e mais {{count}} tarefa",
+  "more.other": "e mais {{count}} tarefas",
   "section.next": "A seguir",
   "section.done": "Concluído",
   "task.completed": "Concluída",
@@ -549,6 +561,8 @@ var zh = {
   "state.waiting.other": "正在等待 {{count}} 个子智能体",
   "tasks.one": "{{count}} 个任务",
   "tasks.other": "{{count}} 个任务",
+  "more.one": "还有 {{count}} 个任务",
+  "more.other": "还有 {{count}} 个任务",
   "section.next": "接下来",
   "section.done": "已完成",
   "task.completed": "已完成",
@@ -600,6 +614,8 @@ var ja = {
   "state.waiting.other": "サブエージェント {{count}} 件を待っています",
   "tasks.one": "タスク {{count}} 件",
   "tasks.other": "タスク {{count}} 件",
+  "more.one": "ほか {{count}} 件のタスク",
+  "more.other": "ほか {{count}} 件のタスク",
   "section.next": "このあと",
   "section.done": "完了",
   "task.completed": "完了",
@@ -651,6 +667,8 @@ var ko = {
   "state.waiting.other": "서브에이전트 {{count}}개를 기다리는 중",
   "tasks.one": "작업 {{count}}개",
   "tasks.other": "작업 {{count}}개",
+  "more.one": "그 외 작업 {{count}}개",
+  "more.other": "그 외 작업 {{count}}개",
   "section.next": "다음",
   "section.done": "완료",
   "task.completed": "완료",
@@ -700,8 +718,9 @@ function createT(lang) {
 }
 
 // src/model/text.ts
+var UNSEEN = /(?![\u200c\u200d])\p{Cf}/gu;
 function oneLine(text, max = Infinity) {
-  const line = text.replace(/[\s\p{Cc}]+/gu, " ").trim();
+  const line = text.replace(UNSEEN, "").replace(/[\s\p{Cc}]+/gu, " ").trim();
   const letters = [...line];
   return letters.length > max ? `${letters.slice(0, max - 1).join("").trimEnd()}…` : line;
 }
@@ -732,7 +751,7 @@ function createPhrases(t) {
         return "";
     }
   };
-  const task = ({ tasks, current }) => oneLine(tasks[current ?? -1]?.text ?? "");
+  const task = ({ tasks, current, total }) => tasks[current ?? -1] ? oneLine(tasks[current].text) : t("tasks", { count: total });
   return {
     t,
     action,
@@ -936,7 +955,8 @@ function detailLines(state, x, room, now) {
     ...headline,
     ...inside.map((line) => [span("  ", "muted"), ...line]),
     ...section(x.t("section.next"), next, (task) => item(span("○ ", "muted"), wrap(task.text, room - 2), "text")),
-    ...section(x.t("section.done"), done, (task) => [finished(x, task, room)])
+    ...section(x.t("section.done"), done, (task) => [finished(x, task, room)]),
+    ...progress.more ? [[], [span(x.t("more", { count: progress.more }), "muted")]] : []
   ].map((line) => clip(line, room));
 }
 var item = (symbol, lines, tone, more = {}) => lines.map((line, index) => [index === 0 ? symbol : span("  ", "muted"), span(line, tone, more)]);

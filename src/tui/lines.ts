@@ -149,6 +149,7 @@ export function detailLines(state: FeedState, x: Phrases, room: number, now: num
     ...inside.map((line) => [span("  ", "muted"), ...line]),
     ...section(x.t("section.next"), next, (task) => item(span("○ ", "muted"), wrap(task.text, room - 2), "text")),
     ...section(x.t("section.done"), done, (task) => [finished(x, task, room)]),
+    ...(progress.more ? [[], [span(x.t("more", { count: progress.more }), "muted")]] : []),
   ].map((line) => clip(line, room))
 }
 

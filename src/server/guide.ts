@@ -1,6 +1,6 @@
 // Helps the agent keep a plan. OpenCode has the list but leaves it off, and models seldom use it unprompted.
 import { guard } from "../guard"
-import { parseTasks } from "../model/history"
+import { parseList } from "../model/history"
 import type { ContextEvent, ServerContext } from "./context"
 
 const TOOL = "todowrite"
@@ -53,8 +53,8 @@ export async function startGuide(ctx: ServerContext): Promise<void> {
       input: INPUT,
       async execute(input, { sessionID, agent, messageID, id }) {
         await ctx.permission.assert({ sessionID, agent, source: { type: "tool", messageID, id }, action: TOOL, resources: ["*"], save: ["*"] })
-        const tasks = parseTasks(input)
-        return { content: tasks.length === 0 ? "Todos cleared" : `${tasks.filter((task) => task.status === "completed").length}/${tasks.length} completed` }
+        const { tasks, rest = { hidden: 0, done: 0 } } = parseList(input)
+        return { content: tasks.length === 0 ? "Todos cleared" : `${tasks.filter((task) => task.status === "completed").length + rest.done}/${tasks.length + rest.hidden} completed` }
       },
     })
   })

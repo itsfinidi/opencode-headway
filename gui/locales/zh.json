@@ -18,6 +18,8 @@
   "state.waiting.other": "正在等待 {{count}} 个子智能体",
   "tasks.one": "{{count}} 个任务",
   "tasks.other": "{{count}} 个任务",
+  "more.one": "还有 {{count}} 个任务",
+  "more.other": "还有 {{count}} 个任务",
   "section.next": "接下来",
   "section.done": "已完成",
   "task.completed": "已完成",

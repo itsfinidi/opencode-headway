@@ -18,6 +18,8 @@
   "state.waiting.other": "サブエージェント {{count}} 件を待っています",
   "tasks.one": "タスク {{count}} 件",
   "tasks.other": "タスク {{count}} 件",
+  "more.one": "ほか {{count}} 件のタスク",
+  "more.other": "ほか {{count}} 件のタスク",
   "section.next": "このあと",
   "section.done": "完了",
   "task.completed": "完了",
