@@ -16,6 +16,7 @@ const facts = (more: Partial<Facts> = {}): Facts => ({
   idles: [],
   agents: [],
   waits: [],
+  deeds: [],
   ...more,
 })
 const agent = (more: Partial<AgentFacts> = {}): AgentFacts => ({ id: "ses_child", name: "general", text: "Mirar librerías", running: true, runs: [{ from: 12 }], ...more })
@@ -140,4 +141,14 @@ test("a task in progress that doesn't fit is not taken for the first one pending
   const rest = { hidden: 1, done: 0, active: 1, total: 1 }
   expect(buildProgress(facts({ updates: [{ ...u(10, "A:completed", "B:pending"), rest }] })).current).toBeUndefined()
   expect(buildProgress(facts({ updates: [{ ...u(10, "A:in_progress"), rest }] })).current).toBe(0)
+})
+
+test("what happened while two tasks were in hand is nobody's, even if one starts again or goes away", () => {
+  const deeds = [{ kind: "change" as const, at: 15, files: ["a.ts"] }]
+  const first = (...updates: ReturnType<typeof u>[]) => buildProgress(facts({ updates, deeds })).tasks.find((task) => task.text === "B")!.facts
+  expect(first(u(10, "A:in_progress", "B:in_progress"), u(20, "A:completed", "B:completed"))).toBeUndefined()
+  expect(first(u(10, "A:in_progress", "B:in_progress"), u(20, "A:completed", "B:completed"), u(30, "A:in_progress", "B:completed"))).toBeUndefined()
+  expect(first(u(10, "A:in_progress", "B:in_progress"), u(20, "B:completed"))).toBeUndefined()
+  expect(first({ ...u(10, "B:in_progress"), rest: { hidden: 1, done: 0, active: 1, total: 1 } }, u(20, "B:completed"))).toBeUndefined()
+  expect(first(u(10, "A:pending", "B:in_progress"), u(20, "A:in_progress", "B:completed"), u(30, "A:completed", "B:completed"))).toMatchObject({ files: 1 })
 })

@@ -50,7 +50,10 @@ export function buildPlan(updates: readonly PlanUpdate[], stops: readonly number
     }
     const before = plan && match(plan.tasks, update.tasks)
     const tasks = update.tasks.map((task, index) => advance(before?.[index], task, update.at, stops))
-    plan = { startedAt: before && plan ? plan.startedAt : update.at, updatedAt: update.at, tasks, ...(update.rest ? { rest: update.rest } : {}) }
+    // Kept apart from the tasks: one may start again, or be taken off the list.
+    const inHand = plan ? plan.tasks.filter((task) => task.status === "in_progress").length + (plan.rest?.active ?? 0) : 0
+    const shared = !plan || !before ? [] : inHand > 1 ? [...plan.shared, { from: plan.updatedAt, to: update.at }] : plan.shared
+    plan = { shared, startedAt: before && plan ? plan.startedAt : update.at, updatedAt: update.at, tasks, ...(update.rest ? { rest: update.rest } : {}) }
   }
   return plan
 }

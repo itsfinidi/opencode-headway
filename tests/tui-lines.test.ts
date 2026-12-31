@@ -144,3 +144,15 @@ test("the finished plan lights up whole and then leaves", () => {
 test("tasks that don't fit are counted at the end", () => {
   expect(detail(ready({ more: 4800 })).slice(-2)).toEqual(["", "y 4800 tareas más"])
 })
+
+test("parts of Headway that don't work are named at the end", () => {
+  expect(detail(ready({ problems: ["server.guide · Error"] })).slice(-3)).toEqual(["", "Una parte de Headway no funciona", "server.guide · Error"])
+})
+
+test("under a done task, what happened during it, in amber when a check failed", () => {
+  const facts = { files: 2, checks: [{ name: "npm test", result: "failed" as const }], stale: true as const }
+  const tasks = [{ text: "A", status: "completed" as const, ms: 5000, facts }]
+  const lines = detailLines(ready({ state: "done", tasks, current: undefined }), es, 37, 0).slice(-3)
+  expect(plain(lines)).toEqual(["✓ A                              0:05", "  2 archivos · npm test: con errores,", "  antes del último cambio"])
+  expect(lines[1]!.at(-1)!.tone).toBe("warning")
+})

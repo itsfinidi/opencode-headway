@@ -6,6 +6,9 @@ import { Plugin } from "@opencode/plugin/tui";
 import { createEffect as createEffect2, createMemo as createMemo2, createRoot, createSignal as createSignal3, Show as Show2, untrack } from "solid-js";
 
 // src/client/clock.ts
+function withProblems(progress, own) {
+  return own.length === 0 ? progress : { ...progress, problems: [...progress.problems ?? [], ...own] };
+}
 function toLocal({ now, ...progress }, here) {
   const shift = here - now;
   if (!Number.isFinite(shift)) return progress;
@@ -176,11 +179,18 @@ function justFinished(before, after) {
 // src/guard.ts
 var NAME = /^[A-Za-z_$][A-Za-z0-9_$]{0,39}$/;
 var recorded = /* @__PURE__ */ new Map();
+var failing = () => [...recorded].map(([name, error]) => `${name} · ${error.split(":")[0]}`);
 function guard(name, fn, fallback) {
   try {
     const result = fn();
-    if (!isThenable(result)) return result;
-    return result.then(void 0, (error) => {
+    if (!isThenable(result)) {
+      recorded.delete(name);
+      return result;
+    }
+    return result.then((value) => {
+      recorded.delete(name);
+      return value;
+    }, (error) => {
       record(name, error);
       return fallback;
     });
@@ -192,7 +202,8 @@ function guard(name, fn, fallback) {
 function guardAsync(name, fn) {
   try {
     const result = fn();
-    if (isThenable(result)) result.then(void 0, (error) => record(name, error));
+    if (isThenable(result)) result.then(() => void recorded.delete(name), (error) => record(name, error));
+    else recorded.delete(name);
   } catch (error) {
     record(name, error);
   }
@@ -247,6 +258,14 @@ var en = {
   "more.other": "and {{count}} more tasks",
   "section.next": "Next",
   "section.done": "Done",
+  "facts.files.one": "{{count}} file",
+  "facts.files.other": "{{count}} files",
+  "facts.ok": "{{name}}: passed",
+  "facts.failed": "{{name}}: failed",
+  "facts.ran": "{{name}}: run",
+  "facts.stale": "{{checks}}, before the last change",
+  "facts.untried": "nothing run after the last change",
+  "facts.agents": "with subagents",
   "task.completed": "Done",
   "task.in_progress": "In progress",
   "task.pending": "Pending",
@@ -256,6 +275,7 @@ var en = {
   "empty.hint": "When the agent takes on something with several steps, its plan shows up here.",
   "missing": "Headway isn't on this session's server",
   "missing.hint": "Install it there too to see this session's plan.",
+  "problems": "Part of Headway isn't working",
   "loading": "Reading the plan…",
   "agent.working": "Working",
   "agent.done": "Finished",
@@ -300,6 +320,14 @@ var es = {
   "more.other": "y {{count}} tareas más",
   "section.next": "Después",
   "section.done": "Hecho",
+  "facts.files.one": "{{count}} archivo",
+  "facts.files.other": "{{count}} archivos",
+  "facts.ok": "{{name}}: correcto",
+  "facts.failed": "{{name}}: con errores",
+  "facts.ran": "{{name}}: ejecutado",
+  "facts.stale": "{{checks}}, antes del último cambio",
+  "facts.untried": "nada ejecutado después del último cambio",
+  "facts.agents": "con subagentes",
   "task.completed": "Hecha",
   "task.in_progress": "En curso",
   "task.pending": "Pendiente",
@@ -309,6 +337,7 @@ var es = {
   "empty.hint": "Cuando el agente empiece algo de varios pasos, su plan aparecerá aquí.",
   "missing": "Headway no está en el servidor de esta sesión",
   "missing.hint": "Instálalo también allí para ver el plan de esta sesión.",
+  "problems": "Una parte de Headway no funciona",
   "loading": "Leyendo el plan…",
   "agent.working": "Trabajando",
   "agent.done": "Terminado",
@@ -353,6 +382,14 @@ var fr = {
   "more.other": "et {{count}} autres tâches",
   "section.next": "À suivre",
   "section.done": "Terminé",
+  "facts.files.one": "{{count}} fichier",
+  "facts.files.other": "{{count}} fichiers",
+  "facts.ok": "{{name}} : réussi",
+  "facts.failed": "{{name}} : échoué",
+  "facts.ran": "{{name}} : exécuté",
+  "facts.stale": "{{checks}}, avant la dernière modification",
+  "facts.untried": "rien d’exécuté après la dernière modification",
+  "facts.agents": "avec des sous-agents",
   "task.completed": "Terminée",
   "task.in_progress": "En cours",
   "task.pending": "À faire",
@@ -362,6 +399,7 @@ var fr = {
   "empty.hint": "Quand l’agent se lancera dans un travail en plusieurs étapes, son plan s’affichera ici.",
   "missing": "Headway n’est pas sur le serveur de cette session",
   "missing.hint": "Installez-le aussi là-bas pour voir le plan de cette session.",
+  "problems": "Une partie de Headway ne fonctionne pas",
   "loading": "Lecture du plan…",
   "agent.working": "Au travail",
   "agent.done": "Terminé",
@@ -406,6 +444,14 @@ var de = {
   "more.other": "und {{count}} weitere Aufgaben",
   "section.next": "Als Nächstes",
   "section.done": "Erledigt",
+  "facts.files.one": "{{count}} Datei",
+  "facts.files.other": "{{count}} Dateien",
+  "facts.ok": "{{name}}: bestanden",
+  "facts.failed": "{{name}}: fehlgeschlagen",
+  "facts.ran": "{{name}}: ausgeführt",
+  "facts.stale": "{{checks}}, vor der letzten Änderung",
+  "facts.untried": "nach der letzten Änderung nichts ausgeführt",
+  "facts.agents": "mit Unteragenten",
   "task.completed": "Erledigt",
   "task.in_progress": "In Arbeit",
   "task.pending": "Offen",
@@ -415,6 +461,7 @@ var de = {
   "empty.hint": "Sobald der Agent etwas mit mehreren Schritten beginnt, erscheint sein Plan hier.",
   "missing": "Headway fehlt auf dem Server dieser Sitzung",
   "missing.hint": "Installiere es auch dort, um den Plan dieser Sitzung zu sehen.",
+  "problems": "Ein Teil von Headway funktioniert nicht",
   "loading": "Plan wird gelesen…",
   "agent.working": "Arbeitet",
   "agent.done": "Fertig",
@@ -459,6 +506,14 @@ var it = {
   "more.other": "e altre {{count}} attività",
   "section.next": "Da fare",
   "section.done": "Fatto",
+  "facts.files.one": "{{count}} file modificato",
+  "facts.files.other": "{{count}} file modificati",
+  "facts.ok": "{{name}}: riuscito",
+  "facts.failed": "{{name}}: fallito",
+  "facts.ran": "{{name}}: eseguito",
+  "facts.stale": "{{checks}}, prima dell’ultima modifica",
+  "facts.untried": "niente eseguito dopo l’ultima modifica",
+  "facts.agents": "con subagenti",
   "task.completed": "Completata",
   "task.in_progress": "In corso",
   "task.pending": "Da fare",
@@ -468,6 +523,7 @@ var it = {
   "empty.hint": "Quando l'agente inizierà un lavoro in più passaggi, il suo piano apparirà qui.",
   "missing": "Headway non è sul server di questa sessione",
   "missing.hint": "Installalo anche lì per vedere il piano di questa sessione.",
+  "problems": "Una parte di Headway non funziona",
   "loading": "Lettura del piano…",
   "agent.working": "Al lavoro",
   "agent.done": "Completato",
@@ -512,6 +568,14 @@ var br = {
   "more.other": "e mais {{count}} tarefas",
   "section.next": "A seguir",
   "section.done": "Concluído",
+  "facts.files.one": "{{count}} arquivo",
+  "facts.files.other": "{{count}} arquivos",
+  "facts.ok": "{{name}}: passou",
+  "facts.failed": "{{name}}: falhou",
+  "facts.ran": "{{name}}: executado",
+  "facts.stale": "{{checks}}, antes da última alteração",
+  "facts.untried": "nada executado depois da última alteração",
+  "facts.agents": "com subagentes",
   "task.completed": "Concluída",
   "task.in_progress": "Em andamento",
   "task.pending": "Pendente",
@@ -521,6 +585,7 @@ var br = {
   "empty.hint": "Quando o agente começar algo com várias etapas, o plano dele aparecerá aqui.",
   "missing": "O Headway não está no servidor desta sessão",
   "missing.hint": "Instale-o lá também para ver o plano desta sessão.",
+  "problems": "Uma parte do Headway não funciona",
   "loading": "Lendo o plano…",
   "agent.working": "Trabalhando",
   "agent.done": "Concluído",
@@ -565,6 +630,14 @@ var zh = {
   "more.other": "还有 {{count}} 个任务",
   "section.next": "接下来",
   "section.done": "已完成",
+  "facts.files.one": "{{count}} 个文件",
+  "facts.files.other": "{{count}} 个文件",
+  "facts.ok": "{{name}}：通过",
+  "facts.failed": "{{name}}：失败",
+  "facts.ran": "{{name}}：已运行",
+  "facts.stale": "{{checks}}，在最后一次更改之前",
+  "facts.untried": "最后一次更改后未运行任何命令",
+  "facts.agents": "含子智能体",
   "task.completed": "已完成",
   "task.in_progress": "进行中",
   "task.pending": "待办",
@@ -574,6 +647,7 @@ var zh = {
   "empty.hint": "智能体开始处理多步骤的工作时，计划会显示在这里。",
   "missing": "此会话的服务器上没有 Headway",
   "missing.hint": "在那台服务器上也安装它，即可查看此会话的计划。",
+  "problems": "Headway 的一部分无法工作",
   "loading": "正在读取计划…",
   "agent.working": "工作中",
   "agent.done": "已结束",
@@ -618,6 +692,14 @@ var ja = {
   "more.other": "ほか {{count}} 件のタスク",
   "section.next": "このあと",
   "section.done": "完了",
+  "facts.files.one": "ファイル {{count}} 件",
+  "facts.files.other": "ファイル {{count}} 件",
+  "facts.ok": "{{name}}：成功",
+  "facts.failed": "{{name}}：失敗",
+  "facts.ran": "{{name}}：実行済み",
+  "facts.stale": "{{checks}}（最後の変更より前）",
+  "facts.untried": "最後の変更のあとは何も実行していません",
+  "facts.agents": "サブエージェントを含む",
   "task.completed": "完了",
   "task.in_progress": "進行中",
   "task.pending": "未着手",
@@ -627,6 +709,7 @@ var ja = {
   "empty.hint": "エージェントが複数の手順からなる作業を始めると、ここに計画が表示されます。",
   "missing": "このセッションのサーバーに Headway がありません",
   "missing.hint": "このセッションの計画を見るには、そのサーバーにもインストールしてください。",
+  "problems": "Headway の一部が動作していません",
   "loading": "計画を読み込み中…",
   "agent.working": "作業中",
   "agent.done": "終了",
@@ -671,6 +754,14 @@ var ko = {
   "more.other": "그 외 작업 {{count}}개",
   "section.next": "다음",
   "section.done": "완료",
+  "facts.files.one": "파일 {{count}}개",
+  "facts.files.other": "파일 {{count}}개",
+  "facts.ok": "{{name}}: 통과",
+  "facts.failed": "{{name}}: 실패",
+  "facts.ran": "{{name}}: 실행함",
+  "facts.stale": "{{checks}}, 마지막 변경 전",
+  "facts.untried": "마지막 변경 후 실행한 것 없음",
+  "facts.agents": "서브에이전트 포함",
   "task.completed": "완료",
   "task.in_progress": "진행 중",
   "task.pending": "대기",
@@ -680,6 +771,7 @@ var ko = {
   "empty.hint": "에이전트가 여러 단계로 된 작업을 시작하면 여기에 계획이 표시됩니다.",
   "missing": "이 세션의 서버에 Headway가 없습니다",
   "missing.hint": "이 세션의 계획을 보려면 그 서버에도 설치하세요.",
+  "problems": "Headway의 일부가 작동하지 않습니다",
   "loading": "계획을 읽는 중…",
   "agent.working": "작업 중",
   "agent.done": "끝남",
@@ -726,6 +818,7 @@ function oneLine(text, max = Infinity) {
 }
 
 // src/phrases.ts
+var alerts = ({ facts }) => facts?.checks.some((check) => check.result === "failed") ?? false;
 function createPhrases(t) {
   const action = ({ kind, detail: detail2 }) => detail2 ? t(`action.${kind}`, { detail: detail2 }) : t(`action.${kind}.none`);
   const waitsFor = (what) => t("waits.for", { what: what || t("wait.question") });
@@ -766,6 +859,16 @@ function createPhrases(t) {
     summary(progress) {
       if (progress.state === "done") return [t("tasks", { count: progress.done }), detail(progress)].filter(Boolean).join(" ");
       return progress.state === "previous" ? task(progress) : detail(progress);
+    },
+    facts({ facts }) {
+      if (!facts) return "";
+      const checks = facts.checks.map(({ name, result }) => t(`facts.${result}`, { name })).join(" · ");
+      return [
+        facts.files > 0 ? t("facts.files", { count: facts.files }) : "",
+        facts.stale ? t("facts.stale", { checks }) : checks,
+        facts.untried ? t("facts.untried") : "",
+        facts.agents ? t("facts.agents") : ""
+      ].filter(Boolean).join(" · ");
     },
     count: ({ done, total }, short) => short ? `${done}/${total}` : t("count", { done, total }),
     waits: (count) => t("waits", { count }),
@@ -931,9 +1034,10 @@ function detailLines(state, x, room, now) {
   if (state.status === "missing") return [...words(x.t("missing"), "strong", true), ...words(x.t("missing.hint"), "muted")];
   const { progress, sessionID } = state;
   const agents = alive(progress);
+  const problems = progress.problems?.length ? [[], ...words(x.t("problems"), "strong"), ...progress.problems.flatMap((problem) => words(problem, "muted"))] : [];
   if (progress.state === "none") {
     const running = agents.flatMap((agent) => agentLines(x, agent, room, now));
-    return [...words(x.t("empty"), "strong", true), ...words(x.t("empty.hint"), "muted"), ...running.length > 0 ? [[], ...running] : []];
+    return [...words(x.t("empty"), "strong", true), ...words(x.t("empty.hint"), "muted"), ...running.length > 0 ? [[], ...running] : [], ...problems];
   }
   const count = span(x.count(progress, true), "text");
   const bar = segments(progress, room - columns(count.text) - 2);
@@ -955,8 +1059,9 @@ function detailLines(state, x, room, now) {
     ...headline,
     ...inside.map((line) => [span("  ", "muted"), ...line]),
     ...section(x.t("section.next"), next, (task) => item(span("○ ", "muted"), wrap(task.text, room - 2), "text")),
-    ...section(x.t("section.done"), done, (task) => [finished(x, task, room)]),
-    ...progress.more ? [[], [span(x.t("more", { count: progress.more }), "muted")]] : []
+    ...section(x.t("section.done"), done, (task) => [finished(x, task, room), ...happened(x, task, room)]),
+    ...progress.more ? [[], [span(x.t("more", { count: progress.more }), "muted")]] : [],
+    ...problems
   ].map((line) => clip(line, room));
 }
 var item = (symbol, lines, tone, more = {}) => lines.map((line, index) => [index === 0 ? symbol : span("  ", "muted"), span(line, tone, more)]);
@@ -964,6 +1069,10 @@ var section = (title, tasks, draw) => tasks.length === 0 ? [] : [[], [span(title
 function finished(x, { text, status, ms }, room) {
   const cancelled = status === "cancelled";
   return spread([cancelled ? span("- ", "muted") : span("✓ ", "success"), span(oneLine(text), "muted", cancelled ? { strike: true } : {})], ms === void 0 ? [] : [span(x.duration(ms), "muted")], room);
+}
+function happened(x, task, room) {
+  const facts = x.facts(task);
+  return facts === "" ? [] : wrap(facts, room - 2).map((line) => [span("  ", "muted"), span(line, alerts(task) ? "warning" : "muted")]);
 }
 function agentLines(x, agent, room, now) {
   const waiting = agent.status === "waiting";
@@ -1019,7 +1128,7 @@ function setup(context) {
     async snapshot({ sessionID, directory }) {
       try {
         const answer = await rpc.snapshot({ sessionID }, { location: { directory } });
-        return { ok: true, progress: toLocal(answer, Date.now()) };
+        return { ok: true, progress: withProblems(toLocal(answer, Date.now()), failing()) };
       } catch (error) {
         return toFailure(error);
       }

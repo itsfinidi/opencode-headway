@@ -14,9 +14,11 @@ repository is the supported one. Fixes are distributed through GitHub.
 Headway has a part in the OpenCode server and one in each app. The server part
 reads the messages of the open session and of its subagents, works out the
 progress and gives the apps a summary: the texts of the tasks, the action going
-on, what waits for an answer, and times. It also reads a session that is about to
-be compacted. It keeps the plans of up to 50 sessions in memory while OpenCode
-runs. OpenCode Desktop is asked for one capability, `server-rpc`, to call it.
+on, what waits for an answer, times and, for each finished task, how many files
+changed and how its checks went. It also reads a session that is about to be
+compacted. While OpenCode runs it keeps in memory, for up to 50 sessions, the plans,
+the names of the changed files and the results of the checks. The names of those
+files are not sent to the apps, and what the commands wrote is not kept. OpenCode Desktop is asked for one capability, `server-rpc`, to call it.
 
 It makes no other network request, stores nothing on disk and logs no text of a
 task or a message. It never sends a message, answers a permission or a question,

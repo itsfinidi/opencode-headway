@@ -147,7 +147,11 @@ Aparece quando a sessão tem um plano. Mostra a tarefa atual e, ao lado, o que o
 
 #### O plano inteiro
 
-No OpenCode Desktop, abre-se no painel lateral. Primeiro vem a tarefa atual, com os subagentes a trabalhar por baixo, cada um com o que faz ou o que espera. Depois vêm **A seguir**, com o que falta, e **Concluído**, com o tempo de cada tarefa.
+No OpenCode Desktop, abre-se no painel lateral. Primeiro vem a tarefa atual, com os subagentes a trabalhar por baixo, cada um com o que faz ou o que espera. Depois vêm **A seguir**, com o que falta, e **Concluído**, com o tempo de cada tarefa. Um plano com mais de 200 tarefas mostra as primeiras 200 e conta as restantes. Se uma parte do Headway não funcionar, as últimas linhas dizem qual, para que o possa comunicar.
+
+#### O que aconteceu em cada tarefa
+
+Por baixo de cada tarefa concluída, uma linha diz o que o Headway viu entretanto: quantos ficheiros mudaram, que verificações foram executadas (`npm test`, uma compilação, um linter) e como correram. Uma verificação falhada aparece em âmbar. Se nada foi executado depois da última alteração, a linha di-lo. São factos, não um veredicto: se a tarefa está bem feita, decide você. Quando o código de saída se perde, como em `npm test | tail`, o Headway lê o total que a ferramenta escreve; em caso de dúvida, diz apenas que foi executada. O que um subagente faz vai para a tarefa desse momento, e a linha indica-o. O que você ou outro programa alterar entretanto também conta. Não há linha se duas tarefas estavam em curso ao mesmo tempo ou se o Headway não viu a tarefa começar.
 
 #### Tempos
 
@@ -194,6 +198,7 @@ No OpenCode Desktop, a pequena etiqueta dele com a tarefa atual desaparece se de
 - Nunca envia mensagens, responde a permissões nem altera o plano. O que acrescenta ao agente está acima, e pode desligá-lo.
 - Nunca diz que uma tarefa está feita se o agente não o disse.
 - Só se liga ao servidor da própria sessão e não guarda tarefas nem mensagens em lado nenhum.
+- De um comando mostra apenas o nome, como `npm test`, e de um endereço apenas o site: o resto pode conter uma chave.
 
 </details>
 

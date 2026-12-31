@@ -147,7 +147,11 @@ Aparece cuando la sesión tiene un plan. Muestra la tarea actual y, a su lado, l
 
 #### El plan entero
 
-En OpenCode Desktop se abre en el panel lateral. Primero va la tarea actual, con los subagentes que trabajan debajo, cada uno con lo que hace o lo que espera. Después viene **Después**, con lo que falta, y **Hecho**, con lo que ha tardado cada tarea.
+En OpenCode Desktop se abre en el panel lateral. Primero va la tarea actual, con los subagentes que trabajan debajo, cada uno con lo que hace o lo que espera. Después viene **Después**, con lo que falta, y **Hecho**, con lo que ha tardado cada tarea. Un plan de más de 200 tareas muestra las 200 primeras y cuenta el resto. Si una parte de Headway no funciona, las últimas líneas dicen cuál, para que puedas avisar.
+
+#### Qué pasó en cada tarea
+
+Debajo de cada tarea terminada, una línea dice lo que Headway vio mientras tanto: cuántos archivos cambiaron, qué comprobaciones se ejecutaron (`npm test`, una compilación, un linter) y cómo fueron. Una comprobación con errores sale en ámbar. Si no se ejecutó nada después del último cambio, lo dice. Son hechos, no un veredicto: si la tarea está bien lo decides tú. Cuando se pierde el código de salida, como en `npm test | tail`, Headway lee el total que escribe la herramienta; ante la duda, solo dice que se ejecutó. Lo que hace un subagente va a la tarea de ese momento, y la línea lo indica. Lo que cambies tú u otro programa mientras tanto también cuenta. No hay línea si había dos tareas en curso a la vez o si Headway no vio empezar la tarea.
 
 #### Tiempos
 
@@ -194,6 +198,7 @@ En OpenCode Desktop, su etiqueta pequeña con la tarea actual desaparece si apag
 - Nunca envía mensajes, responde a permisos ni cambia el plan. Lo que le añade al agente está arriba, y puedes apagarlo.
 - Nunca dice que una tarea está hecha si el agente no lo ha dicho.
 - Solo se conecta al servidor de la propia sesión, y no guarda tareas ni mensajes en ningún sitio.
+- De un comando solo muestra el nombre, como `npm test`, y de una dirección solo el sitio: el resto puede llevar una clave.
 
 </details>
 

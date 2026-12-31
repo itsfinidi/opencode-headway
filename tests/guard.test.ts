@@ -95,3 +95,23 @@ test("guardAsync never rejects", async () => {
   expect(problems().get("async.throws")).toBe("TypeError: failed")
   expect(problems().has("async.ok")).toBe(false)
 })
+
+test("a part that works again is no longer a problem", async () => {
+  let broken = true
+  const part = () => guard("guard.heals", () => { if (broken) throw new TypeError("x") }, undefined)
+  part()
+  expect(problems().get("guard.heals")).toBe("TypeError: failed")
+  broken = false
+  part()
+  expect(problems().has("guard.heals")).toBe(false)
+  await guard("guard.heals.async", () => Promise.reject(new Error("x")), Promise.resolve())
+  expect(problems().has("guard.heals.async")).toBe(true)
+  await guard("guard.heals.async", () => Promise.resolve(), Promise.resolve())
+  expect(problems().has("guard.heals.async")).toBe(false)
+  guardAsync("guard.heals.later", () => Promise.reject(new Error("x")))
+  await new Promise((resolve) => setTimeout(resolve))
+  expect(problems().has("guard.heals.later")).toBe(true)
+  guardAsync("guard.heals.later", () => Promise.resolve())
+  await new Promise((resolve) => setTimeout(resolve))
+  expect(problems().has("guard.heals.later")).toBe(false)
+})

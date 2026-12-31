@@ -3,11 +3,18 @@
 // src/guard.ts
 var NAME = /^[A-Za-z_$][A-Za-z0-9_$]{0,39}$/;
 var recorded = /* @__PURE__ */ new Map();
+var failing = () => [...recorded].map(([name, error]) => `${name} · ${error.split(":")[0]}`);
 function guard(name, fn, fallback) {
   try {
     const result = fn();
-    if (!isThenable(result)) return result;
-    return result.then(void 0, (error) => {
+    if (!isThenable(result)) {
+      recorded.delete(name);
+      return result;
+    }
+    return result.then((value) => {
+      recorded.delete(name);
+      return value;
+    }, (error) => {
       record(name, error);
       return fallback;
     });
@@ -19,7 +26,8 @@ function guard(name, fn, fallback) {
 function guardAsync(name, fn) {
   try {
     const result = fn();
-    if (isThenable(result)) result.then(void 0, (error) => record(name, error));
+    if (isThenable(result)) result.then(() => void recorded.delete(name), (error) => record(name, error));
+    else recorded.delete(name);
   } catch (error) {
     record(name, error);
   }
@@ -47,6 +55,53 @@ function describe(error) {
   } catch {
     return "unreadable: failed";
   }
+}
+
+// src/model/deeds.ts
+var MAX_CHECKS = 3;
+function withFacts(tasks, deeds, partial = false, shared = []) {
+  const ordered = deeds.toSorted((a, b) => a.at - b.at);
+  return tasks.map((task) => {
+    const { status, start, end } = task;
+    if (status !== "completed" || start === void 0 || end === void 0) return task;
+    if (tasks.some((other) => other !== task && other.start !== void 0 && other.start < end && (other.end ?? Infinity) > start)) return task;
+    if (shared.some(({ from, to }) => from < end && to > start)) return task;
+    const facts = factsOf(ordered.filter(({ at }) => at > start && at <= end), ordered, partial);
+    return facts ? { ...task, facts } : task;
+  });
+}
+function factsOf(own, all, partial) {
+  const told = own.filter((deed) => deed.kind === "change" || deed.checks.length > 0);
+  if (told.length === 0) return void 0;
+  const checks2 = /* @__PURE__ */ new Map();
+  for (const deed of told)
+    if (deed.kind === "run")
+      for (const check of deed.checks) {
+        checks2.delete(check.name);
+        checks2.set(check.name, check);
+      }
+  const changes = told.filter((deed) => deed.kind === "change");
+  const facts = { files: count(changes.flatMap((deed) => deed.files)), checks: choose([...checks2.values()]) };
+  if (told.some((deed) => deed.agent)) facts.agents = true;
+  const last2 = changes.at(-1)?.at;
+  if (last2 === void 0 || partial || changes.some((deed) => deed.at === last2 && deed.loose)) return facts;
+  const after2 = all.filter((deed) => deed.kind === "run" && deed.at >= last2);
+  if (checks2.size === 0) {
+    if (after2.length === 0) facts.untried = true;
+  } else if (!after2.some((deed) => deed.kind === "run" && deed.checks.length > 0)) facts.stale = true;
+  return facts;
+}
+function choose(checks2) {
+  if (checks2.length <= MAX_CHECKS) return [...checks2];
+  const failed = checks2.filter((check) => check.result === "failed").slice(-MAX_CHECKS);
+  const others = checks2.filter((check) => check.result !== "failed").slice(failed.length - MAX_CHECKS);
+  return checks2.filter((check) => failed.includes(check) || failed.length < MAX_CHECKS && others.includes(check));
+}
+function count(files) {
+  const paths = new Set(files.map((file) => file.replaceAll("\\", "/").replace(/^\.\//, "")));
+  const whole = [...paths].filter((path) => /^(?:\/|[a-z]:\/)/i.test(path));
+  const short = [...paths].filter((path) => !whole.includes(path));
+  return short.length + whole.filter((path) => !short.some((each) => path.endsWith(`/${each}`))).length;
 }
 
 // src/model/text.ts
@@ -94,7 +149,9 @@ function buildPlan(updates, stops) {
     }
     const before = plan && match(plan.tasks, update.tasks);
     const tasks = update.tasks.map((task, index) => advance(before?.[index], task, update.at, stops));
-    plan = { startedAt: before && plan ? plan.startedAt : update.at, updatedAt: update.at, tasks, ...update.rest ? { rest: update.rest } : {} };
+    const inHand = plan ? plan.tasks.filter((task) => task.status === "in_progress").length + (plan.rest?.active ?? 0) : 0;
+    const shared = !plan || !before ? [] : inHand > 1 ? [...plan.shared, { from: plan.updatedAt, to: update.at }] : plan.shared;
+    plan = { shared, startedAt: before && plan ? plan.startedAt : update.at, updatedAt: update.at, tasks, ...update.rest ? { rest: update.rest } : {} };
   }
   return plan;
 }
@@ -133,7 +190,7 @@ function buildProgress(facts) {
   const total = tasks.filter((task) => task.status !== "cancelled").length + (rest?.total ?? 0);
   const done = tasks.filter((task) => task.status === "completed").length + (rest?.done ?? 0);
   const { state, strip } = stateOf(facts, plan, done === total);
-  const progress = { state, strip: strip && total > 0, title, tasks, done, total, agents, waits };
+  const progress = { state, strip: strip && total > 0, title, tasks: withFacts(tasks, facts.deeds, facts.partial, plan.shared), done, total, agents, waits };
   if (rest) progress.more = rest.hidden;
   if (state === "done") {
     if (!stoppedBetween(stops, plan.startedAt, plan.updatedAt)) progress.ms = plan.updatedAt - plan.startedAt;
@@ -180,12 +237,46 @@ var Headway = {
   }
 };
 
+// src/model/summary.ts
+var MAX_LENGTH = 2e4;
+var MAX_LINE = 500;
+var COLOUR = /\u001b\[[\d;]*m/g;
+var RUNNERS = [
+  // Vitest writes what else went wrong between its totals or after them; Jest, before.
+  { name: /\bvitest\b/, totals: [/^ Test Files  /, /^ {6}Tests  /], failed: /\b[1-9]\d* failed\b/, passed: /\b[1-9]\d* passed\b/ },
+  { name: /\bjest\b/, totals: [/^Test Suites: /, /^Tests: /], failed: /\b[1-9]\d* failed\b/, passed: /\b[1-9]\d* passed\b/, since: /^PASS / },
+  { name: /\bpytest\b/, totals: [/^(?:=+ )?\d+ [a-z]+\b.* in [\d.]+s\b/], failed: /\b[1-9]\d* (?:failed|errors?)\b/, passed: /\b[1-9]\d* passed\b/, since: /\[100%\]$/ },
+  { name: /\bruff\b/, totals: [/^(?:All checks passed!$|Found \d+ errors?(?:\.$| \())/], failed: /^Found [1-9]\d* errors?(?:\.$| \(\d+ fixed, [1-9]\d* remaining\))/, passed: /^All/ },
+  { name: /\bmypy\b/, totals: [/^(?:Success: no issues found in |Found \d+ errors? in )/], failed: /^Found/, passed: /^Success/ },
+  { name: /\btsc\b/, totals: [/^\S.*(?:\(\d+,\d+\): |:\d+:\d+ - )error TS\d+: /], failed: /error/ },
+  // One for each part of the project: any of them will do.
+  { name: /^cargo\b/, totals: [/^test result: FAILED\./], failed: /FAILED/ },
+  { name: /^go\b/, totals: [/^(?:--- FAIL: |FAIL\t)/], failed: /FAIL/ },
+  { name: /\bmocha\b/, totals: [/^ +\d+ failing$/], failed: /[1-9]/ },
+  // `node --test` is no name of its own.
+  { name: /(?!)/, totals: [/^(?:ℹ|#) fail \d+$/], failed: /[1-9]/ }
+];
+var TROUBLE = /^ *Errors  +[1-9]|\bcoverage\b.*\b(?:threshold|not (?:met|reached))|^(?:npm )?err(?:or)?\b|^Unhandled /i;
+var runnerOf = (name) => RUNNERS.findIndex((runner) => runner.name.test(name));
+function summaryOf(output, name, cut = false) {
+  const lines = output.slice(-MAX_LENGTH).replace(COLOUR, "").split("\n").map((line) => line.slice(0, MAX_LINE).trimEnd());
+  const own = RUNNERS[runnerOf(name)];
+  const said2 = (total) => lines.filter((line) => total.test(line));
+  for (const { totals: totals2, failed: failed2 } of own ? [own] : RUNNERS)
+    if (totals2.some((total) => said2(total).length > 0 && said2(total).every((line) => failed2.test(line)))) return "failed";
+  if (!own?.passed || cut || lines.some((line) => TROUBLE.test(line))) return void 0;
+  const { totals, failed, passed, since } = own;
+  if (since && !lines.some((line) => since.test(line))) return void 0;
+  return totals.every((total) => said2(total).length > 0 && said2(total).every((line) => passed.test(line) && !failed.test(line))) ? "ok" : void 0;
+}
+
 // src/model/command.ts
-var MAX_LENGTH = 1e5;
+var MAX_LENGTH2 = 1e5;
+var MAX_PARTS = 200;
 var VERBS = new Set(
   "npm pnpm yarn bun bunx npx pnpx git gh docker podman kubectl helm cargo rustup go make just task mvn gradle gradlew mvnw dotnet pip pip3 uv uvx poetry pipenv hatch tox nox deno composer bundle rake mix swift flutter dart terraform ansible systemctl brew apt pacman dnf turbo nx".split(" ")
 );
-var RUNNERS = /* @__PURE__ */ new Set(["run", "exec", "dlx", "compose"]);
+var RUNNERS2 = /* @__PURE__ */ new Set(["run", "exec", "dlx", "compose"]);
 var INTERPRETERS = new Set("node bun deno tsx ts-node python python3 ruby php perl sh bash zsh".split(" "));
 var KNOWN = /* @__PURE__ */ new Set([
   ...VERBS,
@@ -196,11 +287,11 @@ var SETUP = /* @__PURE__ */ new Set(["cd", "pushd", "export", "unset", "set", "s
 var WRAPPERS = /* @__PURE__ */ new Set(["env", "time", "timeout", "command", "exec", "nohup"]);
 var KEYWORDS = /* @__PURE__ */ new Set(["if", "then", "else", "elif", "fi", "for", "while", "until", "do", "done", "case", "esac", "select", "function"]);
 var PROGRAM = /^[A-Za-z_][\w.+-]{0,29}$/;
-var VERB = /^(?=.{2,30}$)[a-z]+(?:[:_-][a-z][a-z0-9]{0,11})*$/;
+var VERB = /^(?=.{2,30}$)(?:e2e|[a-z]+)(?:[:_-][a-z][a-z0-9]{0,11})*$/;
 var SCRIPT = /^[\w.-]{1,40}\.(?:[cm]?[jt]sx?|py|rb|php|pl|sh)$/;
 var ASSIGNMENT = /^[A-Za-z_]\w*\+?=/;
 function split(command) {
-  const text2 = command.slice(0, MAX_LENGTH);
+  const text2 = command.slice(0, MAX_LENGTH2);
   let whole = text2.length === command.length;
   const parts = [];
   let part = { joint: "", words: [] };
@@ -283,7 +374,7 @@ function split(command) {
       if (twice || next === "&") i++;
     } else take(1);
   }
-  if (open.length > 0 || documents.length > 0) whole = false;
+  if (open.length > 0 || documents.length > 0 || parts.length > MAX_PARTS) whole = false;
   endPart(";");
   if (part.joint === "&") parts.push(part);
   return { parts, whole };
@@ -320,16 +411,16 @@ function partName({ words }) {
   if (first === ".") return "";
   if (!PROGRAM.test(program) || KEYWORDS.has(program)) return "";
   if (program === "git" && rest[0] === "-C") rest.splice(0, 2);
-  const said = [program];
+  const said2 = [program];
   const [verb = "", object = ""] = rest;
-  if (INTERPRETERS.has(program) && SCRIPT.test(last(verb))) said.push(last(verb));
-  else if (/^python3?$/.test(program) && verb === "-m" && VERB.test(object)) said.push(object);
+  if (INTERPRETERS.has(program) && SCRIPT.test(last(verb))) said2.push(last(verb));
+  else if (/^python3?$/.test(program) && verb === "-m" && VERB.test(object)) said2.push(object);
   else if (VERBS.has(program) && VERB.test(verb)) {
-    said.push(verb);
-    if (RUNNERS.has(verb) && VERB.test(object)) said.push(object);
-    else if (RUNNERS.has(verb) && SCRIPT.test(last(object))) said.push(last(object));
+    said2.push(verb);
+    if (RUNNERS2.has(verb) && VERB.test(object)) said2.push(object);
+    else if (RUNNERS2.has(verb) && SCRIPT.test(last(object))) said2.push(last(object));
   }
-  return said.join(" ");
+  return said2.join(" ");
 }
 function commandName(command) {
   const { parts, whole } = split(command);
@@ -338,6 +429,155 @@ function commandName(command) {
   const [program] = bare(main.words);
   const first = main === parts[0] && program === main.words[0];
   return first || whole && KNOWN.has(last(program)) ? partName(main) : "";
+}
+var CHECK = /(?:^|[ :_.-])(?:tests?|checks?|lint|typecheck|build|verify|vet|clippy|tsc|vitest|jest|mocha|ava|pytest|unittest|eslint|biome|oxlint|stylelint|ruff|mypy|pyright|flake8|pylint|playwright|cypress|phpunit|phpstan|pest|rspec|rubocop|shellcheck|ctest|e2e|spec)(?:$|[ :_.-])/;
+var NO_CHECK = /^(?:test|git)(?: |$)/;
+var ASIDE = /* @__PURE__ */ new Set([
+  "--version",
+  "-V",
+  "--help",
+  "-h",
+  "--init",
+  "--dry-run",
+  "--collect-only",
+  "--co",
+  "--list",
+  "--list-tests",
+  "--listTests",
+  "--no-run",
+  "--showConfig",
+  "--show-config",
+  "install",
+  "codegen",
+  "show-report",
+  // It goes well too when there is no such script.
+  "--if-present"
+]);
+var ASIDE_OF = [
+  [/\btsc$/, /* @__PURE__ */ new Set(["-v"])],
+  [/\bvitest$/, /* @__PURE__ */ new Set(["list", "init"])],
+  [/\bruff$/, /* @__PURE__ */ new Set(["clean", "rule", "config", "linter", "server", "version"])]
+];
+var checkName = (part) => {
+  const name = partName(part);
+  if (!CHECK.test(name) || NO_CHECK.test(name) || part.words.some((word) => ASIDE.has(word))) return void 0;
+  if (ASIDE_OF.some(([tool, words]) => tool.test(name) && part.words.some((word) => words.has(word)))) return void 0;
+  if (/\bruff$/.test(name) && part.words.includes("format") && !part.words.some((word) => word === "--check" || word === "--diff")) return void 0;
+  return name;
+};
+var OPENS = /* @__PURE__ */ new Set(["if", "for", "while", "until", "case", "select", "function", "{"]);
+var LEADS = /* @__PURE__ */ new Set(["do", "then", "else"]);
+var CLOSES = /* @__PURE__ */ new Set(["fi", "done", "esac", "}"]);
+function blocks(parts) {
+  let depth = 0;
+  return parts.map(({ words }) => {
+    const at = words.findIndex((word) => !LEADS.has(word));
+    const first = words[at] ?? "";
+    const inside = depth > 0;
+    if (CLOSES.has(first)) depth = Math.max(0, depth - 1);
+    else if (OPENS.has(first) || words.slice(0, 3).includes("{")) depth++;
+    return inside || depth > 0;
+  });
+}
+var NESTED = /\$\(|`/;
+var firstWord = ({ words }) => bare(words)[0] ?? "";
+var stopsOnError = ({ words }) => words[0] === "set" && words.some((word) => /^-[a-z]*e/.test(word) || word === "errexit");
+var NO_FOLDER = /(?:^|[\s:])cd: |^Set-Location: /m;
+var wasStopped = (exit) => exit === 124 || exit >= 128;
+var neverRan = (exit) => exit >= 125 && exit <= 127;
+function checksOf(command, exit, output) {
+  const { parts, whole } = split(command);
+  if (!whole) {
+    const name = parts[0] && checkName(parts[0]);
+    return name === void 0 ? [] : [{ name, result: "ran" }];
+  }
+  const block = blocks(parts);
+  const fine = exit === 0;
+  const harmless = (part) => {
+    const first = firstWord(part);
+    if (first === "cd") return moved && !part.words.some((word) => word.includes(">"));
+    return ["", "set", "export", "unset", "echo", "true"].includes(first) && !part.words.some((word) => NESTED.test(word));
+  };
+  const moved = output !== void 0 && !NO_FOLDER.test(output) && output.trim().includes("\n");
+  const reachable = [];
+  let strict = false;
+  let open = true;
+  for (const [i, part] of parts.entries()) {
+    reachable.push([";", "&", ""].includes(part.joint) ? open : reachable[i - 1]);
+    if (stopsOnError(part)) strict = true;
+    const exits = part.words.findIndex((word) => word === "exit" || word === "return");
+    if (exits !== -1 && !(fine && /^[1-9]/.test(part.words[exits + 1] ?? "")) || ["eval", "trap"].includes(firstWord(part))) open = false;
+    if (strict && !fine && !harmless(part)) open = false;
+  }
+  const start = Math.max(0, parts.findLastIndex(({ joint }) => joint === ";" || joint === "&"));
+  const final = parts.slice(start);
+  const straight = final.every(({ joint }, i) => i === 0 || joint === "&&");
+  const spoken = exit !== void 0 && straight && reachable[start] === true && !block[start];
+  const main = final.filter((part) => !isSetup(part));
+  const blamed = spoken && !fine && main.every((part) => checkName(part) !== void 0) && final.every((part) => !isSetup(part) || harmless(part));
+  return parts.flatMap((part, i) => {
+    const name = checkName(part);
+    if (name === void 0 || block[i] || !reachable[i]) return [];
+    if (spoken && i >= start) {
+      if (fine) return [{ name, result: "ok" }];
+      if (neverRan(exit)) return [];
+      if (blamed) {
+        if (part !== main[0]) return [];
+        return wasStopped(exit) ? [{ name, result: "ran" }] : [{ name: main.map(checkName).join(" && "), result: "failed" }];
+      }
+    }
+    const from = parts.findLastIndex(({ joint }, at) => at <= i && (joint === ";" || joint === "&" || at === 0));
+    const before = parts.slice(from, i + 1);
+    if (before.some(({ joint }, at) => at > 0 && joint === "||")) return [];
+    const sure = before.every(({ joint }, at) => at === 0 || joint === "|") || fine && from === start && final.every(({ joint }) => joint !== "||") || before.every((each, at) => at === before.length - 1 || before[at + 1].joint === "|" || harmless(each));
+    return sure ? [{ name, result: "ran" }] : [];
+  });
+}
+var SILENT = new Set(" cd pushd popd export unset set source . rm mkdir touch cp mv ln chmod sleep wait true false exit test [ ls pwd wc date which stat du kill pkill".split(" "));
+var READERS = /* @__PURE__ */ new Set(["cat", "sed", "head", "tail", "grep", "rg", "awk"]);
+var OLD_OUTPUT = /\.(?:log|txt|out)\b|\/tmp\/|\*|\$/;
+var isToFile = ({ words }) => words.some((word) => /^(?:1|&)?>/.test(word) && !/^1?>&2/.test(word));
+function hasNoTotal(part) {
+  const said2 = bare(part.words);
+  const words = said2[0] === "uv" && said2[1] === "run" ? said2.slice(2) : said2;
+  const first = last(words[0] ?? "");
+  if (words.some((word) => NESTED.test(word))) return false;
+  if (SILENT.has(first) || isToFile(part)) return true;
+  const has = (word) => words.some((each) => word.test(each));
+  if (first === "echo" || first === "printf") return !has(/pass|fail|error/i);
+  if (first === "git") return !has(/^cat-file$|^--(?:format|pretty)|^[^-].*:/);
+  if (first === "sed" && has(/^-i/)) return true;
+  if (/^(?:grep|rg)$/.test(first) && has(/^-[a-zA-Z]*[nrRclH]/)) return true;
+  if (READERS.has(first)) return !has(OLD_OUTPUT);
+  if (runnerOf(first) !== -1) return true;
+  return INTERPRETERS.has(first) && words.slice(1, 3).some((word) => /^-[ce]?$/.test(word)) && !has(/subprocess|exec|spawn|system/);
+}
+var NO_TOTAL = /\b(?:eslint|biome|oxlint|stylelint|shellcheck|pyright|flake8|pylint|rubocop)$/;
+var ENDS = /* @__PURE__ */ new Set(["tail", "cat", "tee", "cut"]);
+var FILTERS = /* @__PURE__ */ new Set(["head", "grep", "egrep", "rg", "sed", "awk", "tr", "sort", "uniq", "less"]);
+function totalsIn(command) {
+  const { parts, whole } = split(command);
+  if (!whole || blocks(parts).includes(true)) return [];
+  const found = [];
+  let owner;
+  for (const part of parts) {
+    const name = checkName(part);
+    const first = last(firstWord(part));
+    if (part.joint === "|") {
+      if (name !== void 0 || !ENDS.has(first) && !FILTERS.has(first)) return [];
+      if (owner && FILTERS.has(first)) owner.cut = true;
+    } else if (name !== void 0) {
+      if (isToFile(part)) return [];
+      const check = { name, cut: false };
+      found.push(check);
+      owner = check;
+    } else if (hasNoTotal(part)) owner = void 0;
+    else return [];
+  }
+  if (found.length < 2) return found;
+  const runners = found.map(({ name }) => runnerOf(name));
+  if (found.some(({ name }, i) => runners[i] === -1 && !NO_TOTAL.test(name))) return [];
+  return found.filter((_, i) => runners[i] !== -1 && runners.indexOf(runners[i]) === runners.lastIndexOf(runners[i]));
 }
 
 // src/model/action.ts
@@ -377,13 +617,70 @@ function describeRequest(action, resource = "") {
   return oneLine(`${action} ${what}`, MAX_DETAIL);
 }
 
+// src/server/context.ts
+function toolsOf(message) {
+  if (message.type !== "assistant" || !Array.isArray(message.content)) return [];
+  return message.content.filter((part) => part.type === "tool");
+}
+
+// src/server/deeds.ts
+var EDITS = /* @__PURE__ */ new Set(["edit", "write", "patch"]);
+var QUIET = /* @__PURE__ */ new Set([...EDITS, "read", "glob", "grep", "list", "todowrite", "webfetch", "websearch", "skill", "question", "subagent"]);
+var ENDED = /* @__PURE__ */ new Set(["completed", "exited"]);
+function deedsOf(message) {
+  const { created } = message.time;
+  const { output, truncated } = message.output ?? {};
+  const written = typeof output === "string" && truncated !== true ? output : void 0;
+  if (message.type === "shell") return [{ kind: "run", at: created, checks: checks(message.command, message, written) }];
+  const tools = toolsOf(message);
+  const edits = tools.filter((tool) => EDITS.has(tool.name) && tool.state.status === "completed");
+  const runs = tools.filter((tool) => !QUIET.has(tool.name) && STARTED.has(tool.state.status)).map((tool) => ({
+    kind: "run",
+    at: startOf(tool),
+    checks: tool.name === "shell" && tool.state.status === "completed" ? checks(tool.state.input?.command, tool.state.metadata, said(tool)) : []
+  }));
+  const seen = strings(message.snapshot?.files);
+  const changed = edits.flatMap(edited);
+  const files = seen.length > 0 ? seen : changed;
+  if (files.length === 0) return runs;
+  const at = Math.max(created, ...edits.map(startOf));
+  const others = seen.every((file) => changed.some((each) => isSame(file, each))) ? [] : runs.filter((run) => run.checks.length === 0);
+  if (others.length === 0) return [{ kind: "change", at, files }, ...runs];
+  return [{ kind: "change", at: Math.max(at, ...others.map((run) => run.at)), files, loose: true }, ...runs];
+}
+var STARTED = /* @__PURE__ */ new Set(["completed", "running", "error"]);
+var startOf = ({ time }) => time.ran ?? time.created;
+function isSame(file, other) {
+  const [a, b] = [file, other].map((each) => each.replaceAll("\\", "/").replace(/^\.\//, ""));
+  return a === b || b.endsWith(`/${a}`) || a.endsWith(`/${b}`);
+}
+function checks(command, ended, output) {
+  if (typeof command !== "string") return [];
+  const exit = ENDED.has(ended?.status) && typeof ended?.exit === "number" ? ended.exit : void 0;
+  const found = checksOf(command, exit, output);
+  if (output === void 0 || found.length > 0 && found.every((check) => check.result !== "ran")) return found;
+  const told = /* @__PURE__ */ new Map();
+  for (const { name, cut } of totalsIn(command)) {
+    const result = summaryOf(output, name, cut);
+    if (result === "failed" || result === "ok" && exit === 0) told.set(name, { name, result });
+  }
+  const checks2 = found.map((check) => check.result === "ran" ? told.get(check.name) ?? check : check);
+  return [...checks2, ...[...told.values()].filter(({ name }) => found.every((check) => check.name !== name))];
+}
+var said = ({ state }) => Array.isArray(state.content) ? state.content.map((part) => typeof part?.text === "string" ? part.text : "").join("\n") : "";
+function edited({ state }) {
+  const listed = Array.isArray(state.metadata?.files) ? strings(state.metadata.files.map((each) => each?.file)) : [];
+  return listed.length > 0 ? listed : strings([state.input?.path]);
+}
+var strings = (values) => Array.isArray(values) ? values.filter((value) => typeof value === "string" && value !== "") : [];
+
 // src/server/facts.ts
 var MAX_SESSIONS = 50;
 var MAX_AGENTS = 20;
 var MAX_DEPTH = 3;
-var MAX_WAIT = 60;
 var MAX_TITLE = 200;
 var MAX_NAME = 60;
+var MAX_CHILDLESS = 1e3;
 var LIST = "todowrite";
 var History = class {
   #entries = /* @__PURE__ */ new Map();
@@ -403,7 +700,7 @@ var History = class {
     this.action = void 0;
     for (const message of messages) {
       this.#entries.set(message.id, toEntry(message));
-      const running = tools(message).findLast((tool) => tool.state.status === "running" && tool.name !== LIST);
+      const running = toolsOf(message).findLast((tool) => tool.state.status === "running" && tool.name !== LIST);
       if (running) this.action = describeTool(running.name, running.state.input);
     }
   }
@@ -416,7 +713,10 @@ var History = class {
 function createFacts(ctx) {
   const kept = /* @__PURE__ */ new Map();
   const above = (sessionID) => [...kept].filter(([, { agents }]) => agents.has(sessionID)).map(([id]) => id);
+  const childless = /* @__PURE__ */ new Set();
+  let births = 0;
   const touch = (sessionID) => {
+    delete kept.get(sessionID)?.read;
     for (const { agents } of kept.values()) delete agents.get(sessionID)?.read;
   };
   const keep = (sessionID) => {
@@ -427,20 +727,29 @@ function createFacts(ctx) {
     return own;
   };
   async function agentsOf(sessionID, depth = 1) {
+    if (childless.has(sessionID)) return [];
+    const before = births;
     const { data } = await ctx.session.list({ parentID: sessionID, limit: MAX_AGENTS, order: "desc" });
+    if (depth > 1 && data.length === 0 && births === before) {
+      if (childless.size >= MAX_CHILDLESS) childless.clear();
+      childless.add(sessionID);
+    }
     const below = depth < MAX_DEPTH ? await Promise.all(data.map(({ id }) => agentsOf(id, depth + 1))) : [];
     const all = [...data, ...below.flat()];
     return all.sort((a, b) => Number(isRunning(b)) - Number(isRunning(a)) || b.time.created - a.time.created).slice(0, MAX_AGENTS);
+  }
+  async function refresh(known, sessionID) {
+    const read = known.read ??= known.history.load(() => ctx.session.context({ sessionID }));
+    await read.catch((error) => {
+      if (known.read === read) delete known.read;
+      throw error;
+    });
   }
   async function readAgent({ agents }, session) {
     const known = agents.get(session.id) ?? { history: new History() };
     agents.set(session.id, known);
     const { history } = known;
-    const read = known.read ??= history.load(() => ctx.session.context({ sessionID: session.id }));
-    await read.catch((error) => {
-      if (known.read === read) delete known.read;
-      throw error;
-    });
+    await refresh(known, session.id);
     const running = isRunning(session);
     const agent = { id: session.id, name: oneLine(session.agent ?? "subagent", MAX_NAME), text: oneLine(session.title ?? "", MAX_TITLE), running, runs: runsOf(history.entries(), running, session.time.created) };
     if (running && history.action) agent.action = history.action;
@@ -450,12 +759,16 @@ function createFacts(ctx) {
     const [permissions, forms] = await Promise.all([ctx.permission.list({ sessionID }), ctx.session.form.list({ sessionID })]);
     return [
       ...permissions.map(({ action, resources }) => ({ sessionID, kind: "permission", what: describeRequest(action, resources[0]) })),
-      ...forms.map(({ title }) => ({ sessionID, kind: "question", what: oneLine(title ?? "", MAX_WAIT) }))
+      ...forms.map(({ title }) => ({ sessionID, kind: "question", what: oneLine(title ?? "", MAX_NAME) }))
     ];
   }
   return {
     above,
     touch,
+    born(parentID) {
+      births++;
+      childless.delete(parentID);
+    },
     forget(sessionID) {
       kept.delete(sessionID);
       for (const { agents } of kept.values()) agents.delete(sessionID);
@@ -469,25 +782,30 @@ function createFacts(ctx) {
       await Promise.all(histories.map((history) => history.load(() => messages)));
     },
     missed() {
-      for (const { agents } of kept.values()) for (const agent of agents.values()) delete agent.read;
+      births++;
+      childless.clear();
+      for (const own of kept.values()) for (const each of [own, ...own.agents.values()]) delete each.read;
       return [...kept.keys()];
     },
     async read(sessionID) {
       if (!kept.has(sessionID)) await ctx.session.get({ sessionID });
       const own = keep(sessionID);
-      const [session, children] = await Promise.all([ctx.session.get({ sessionID }), agentsOf(sessionID), own.history.load(() => ctx.session.context({ sessionID }))]);
+      const [session, children] = await Promise.all([ctx.session.get({ sessionID }), agentsOf(sessionID), refresh(own, sessionID)]);
       const [agents, waits] = await Promise.all([
         Promise.all(children.map((child) => readAgent(own, child))),
         Promise.all([sessionID, ...children.map(({ id }) => id)].map(waitsOf))
       ]);
       const running = isRunning(session);
-      const facts = { title: oneLine(session.title ?? "", MAX_TITLE), running, ...sorted(own.history.entries(session.revert?.messageID)), agents, waits: waits.flat() };
+      const entries = own.history.entries(session.revert?.messageID);
+      const facts = { title: oneLine(session.title ?? "", MAX_TITLE), running, ...sorted(entries), agents, waits: waits.flat(), deeds: [...doneIn(entries), ...children.flatMap(({ id }) => doneIn(own.agents.get(id)?.history.entries() ?? [], true))] };
+      if (children.length >= MAX_AGENTS) facts.partial = true;
       if (running && own.history.action) facts.action = own.history.action;
       return facts;
     }
   };
 }
 var isRunning = ({ time }) => time.busy !== void 0 && time.busy > (time.idle ?? -1);
+var doneIn = (entries, agent = false) => entries.flatMap(({ deeds }) => agent ? deeds.map((deed) => ({ ...deed, agent: true })) : deeds);
 function sorted(entries) {
   const updates = [];
   const prompts = [];
@@ -518,17 +836,14 @@ function runsOf(entries, running, created) {
   if (running && !open) runs.push({ from: last2 });
   return runs;
 }
-function tools(message) {
-  if (message.type !== "assistant" || !Array.isArray(message.content)) return [];
-  return message.content.filter((part) => part.type === "tool");
-}
 function toEntry(message) {
   const at = message.time.created;
-  if (message.type === "user") return { kind: "prompt", at };
-  if (message.type === "idle") return { kind: "idle", at, outcome: message.outcome === "failed" || message.outcome === "interrupted" ? message.outcome : "succeeded" };
-  if (message.type !== "assistant") return { kind: message.type === "synthetic" ? "woken" : "other", at };
-  const updates = tools(message).filter((tool) => tool.name === LIST && tool.state.status === "completed").map((tool) => ({ id: tool.id, at: tool.time.completed ?? tool.time.created, ...parseList(tool.state.input) }));
-  return { kind: "said", at, updates };
+  const deeds = deedsOf(message);
+  if (message.type === "user") return { kind: "prompt", at, deeds };
+  if (message.type === "idle") return { kind: "idle", at, deeds, outcome: message.outcome === "failed" || message.outcome === "interrupted" ? message.outcome : "succeeded" };
+  if (message.type !== "assistant") return { kind: message.type === "synthetic" ? "woken" : "other", at, deeds };
+  const updates = toolsOf(message).filter((tool) => tool.name === LIST && tool.state.status === "completed").map((tool) => ({ id: tool.id, at: tool.time.completed ?? tool.time.created, ...parseList(tool.state.input) }));
+  return { kind: "said", at, deeds, updates };
 }
 
 // src/server/guide.ts
@@ -609,7 +924,10 @@ ${INSTRUCTION}`;
 
 // src/server/watch.ts
 var COALESCE_MS = 150;
+var STORED_MS = 50;
 var RETRY_MS = 1e3;
+var MAX_BREAKS = 3;
+var STEADY_MS = 5e3;
 var TYPES = [
   "session.execution.started",
   "session.execution.succeeded",
@@ -622,6 +940,8 @@ var TYPES = [
   "session.created",
   "session.deleted",
   "session.renamed",
+  "session.shell.started",
+  "session.shell.ended",
   "session.inbox.delivered",
   "session.compaction.started",
   "session.compaction.ended",
@@ -634,19 +954,38 @@ var TYPES = [
   "form.replied",
   "form.cancelled"
 ];
-var ENDS = /* @__PURE__ */ new Set(["session.execution.succeeded", "session.execution.failed", "session.execution.interrupted"]);
+var ENDS2 = /* @__PURE__ */ new Set(["session.execution.succeeded", "session.execution.failed", "session.execution.interrupted"]);
 var KNOWN2 = new Set(TYPES);
 function startWatch(ctx, handlers) {
   const controller = new AbortController();
   const { signal } = controller;
   const timers = /* @__PURE__ */ new Map();
+  const news = /* @__PURE__ */ new Set();
+  const latest = /* @__PURE__ */ new Map();
+  const parents = /* @__PURE__ */ new Map();
   const notify = (sessionID) => {
-    if (signal.aborted || timers.has(sessionID)) return;
+    if (signal.aborted) return;
+    latest.set(sessionID, Date.now());
+    if (!timers.has(sessionID)) wait(sessionID);
+  };
+  const wait = (sessionID) => {
     timers.set(
       sessionID,
       setTimeout(() => {
         timers.delete(sessionID);
-        guard("server.notify", () => handlers.changed(sessionID), void 0);
+        const since = Date.now() - (latest.get(sessionID) ?? 0);
+        const late = since >= 0 && since < STORED_MS;
+        if (late) wait(sessionID);
+        else latest.delete(sessionID);
+        guard("server.notify", () => {
+          for (const parent of new Set(parents.values())) handlers.born(parent);
+          for (const id of news) handlers.touch(id);
+          if (!late) {
+            parents.delete(sessionID);
+            news.delete(sessionID);
+          }
+          handlers.changed(sessionID);
+        }, void 0);
       }, COALESCE_MS)
     );
   };
@@ -655,34 +994,48 @@ function startWatch(ctx, handlers) {
     const call = text(data.id) ?? "";
     if (type === "session.tool.called" && listOf(data.input)) writing.add(call);
     if (type === "session.tool.failed") writing.delete(call);
-    return type === "session.compaction.started" || ENDS.has(type) || type === "session.tool.success" && writing.delete(call);
+    return type === "session.compaction.started" || ENDS2.has(type) || type === "session.tool.success" && writing.delete(call);
   };
   const take = ({ type, data = {}, location }) => {
     if (!KNOWN2.has(type)) return;
     const sessionID = text(data.sessionID) ?? text(data.form?.sessionID);
     if (sessionID === void 0) return;
     const known = handlers.above(sessionID);
-    if (location?.directory !== ctx.location.directory && known.length === 0) return;
     const parent = text(data.parentID);
-    const above = parent === void 0 ? known : [...known, parent, ...handlers.above(parent)];
     if (type === "session.revert.committed" || type === "session.deleted") handlers.forget(sessionID);
-    else if (above.length > 0) handlers.touch(sessionID);
+    else handlers.touch(sessionID);
+    if (type === "session.created" && parent !== void 0) handlers.born(parent);
+    const above = parent === void 0 ? known : [...known, parent, ...handlers.above(parent)];
+    if (location?.directory !== ctx.location.directory && known.length === 0 && (parent === void 0 || handlers.above(parent).length === 0)) return;
+    news.add(sessionID);
+    if (type === "session.created" && parent !== void 0) parents.set(sessionID, parent);
     if (worthKeeping(type, data)) handlers.remember(sessionID);
     for (const id of /* @__PURE__ */ new Set([sessionID, ...above])) notify(id);
+  };
+  let breaks = 0;
+  let steady;
+  const works = () => {
+    breaks = 0;
+    guard("server.events", () => {
+    }, void 0);
   };
   void (async () => {
     for (let again = false; !signal.aborted; again = true) {
       if (again) guard("server.missed", () => handlers.missed().forEach(notify), void 0);
+      steady = setTimeout(works, STEADY_MS);
       try {
         for await (const event of ctx.event.subscribe({ types: TYPES, signal })) {
           if (signal.aborted) return;
+          works();
           guard("server.event", () => take(event), void 0);
         }
       } catch (error) {
-        guard("server.events", () => {
-          throw error;
-        }, void 0);
+        if (++breaks >= MAX_BREAKS)
+          guard("server.events", () => {
+            throw error;
+          }, void 0);
       }
+      clearTimeout(steady);
       if (signal.aborted) return;
       await new Promise((resolve) => setTimeout(resolve, RETRY_MS));
     }
@@ -690,6 +1043,7 @@ function startWatch(ctx, handlers) {
   return {
     close() {
       controller.abort();
+      clearTimeout(steady);
       for (const timer of timers.values()) clearTimeout(timer);
       timers.clear();
     }
@@ -706,7 +1060,9 @@ var index_default = {
     const registration = await ctx.rpc.register(Headway, {
       async snapshot(input) {
         try {
-          return { ...buildProgress(await facts.read(input.sessionID)), now: Date.now() };
+          const progress = buildProgress(await facts.read(input.sessionID));
+          const problems = failing();
+          return { ...progress, ...problems.length > 0 ? { problems } : {}, now: Date.now() };
         } catch {
           throw new Error("unavailable");
         }
@@ -715,6 +1071,7 @@ var index_default = {
     const watch = startWatch(ctx, {
       changed: (sessionID) => guardAsync("server.emit", () => registration.events.emit("updated", { sessionID })),
       touch: facts.touch,
+      born: facts.born,
       forget: facts.forget,
       remember: (sessionID) => guardAsync("server.remember", () => facts.remember(sessionID)),
       missed: facts.missed,

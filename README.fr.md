@@ -147,7 +147,11 @@ Il apparaît quand la session a un plan. Il montre la tâche en cours et, à cô
 
 #### Le plan entier
 
-Dans OpenCode Desktop, il s’ouvre dans le panneau latéral. La tâche en cours vient d’abord, avec les sous-agents au travail en dessous, chacun avec ce qu’il fait ou ce qu’il attend. Viennent ensuite **À suivre**, avec ce qui reste, et **Terminé**, avec la durée de chaque tâche.
+Dans OpenCode Desktop, il s’ouvre dans le panneau latéral. La tâche en cours vient d’abord, avec les sous-agents au travail en dessous, chacun avec ce qu’il fait ou ce qu’il attend. Viennent ensuite **À suivre**, avec ce qui reste, et **Terminé**, avec la durée de chaque tâche. Un plan de plus de 200 tâches montre les 200 premières et compte les autres. Si une partie de Headway ne fonctionne pas, les dernières lignes disent laquelle, pour que vous puissiez le signaler.
+
+#### Ce qui s’est passé pendant chaque tâche
+
+Sous chaque tâche terminée, une ligne dit ce que Headway a vu pendant ce temps : combien de fichiers ont changé, quelles vérifications ont été lancées (`npm test`, une compilation, un linter) et leur résultat. Une vérification échouée est en ambre. Si rien n’a été exécuté après la dernière modification, la ligne le dit. Ce sont des faits, pas un verdict : c’est à vous de dire si la tâche est bien faite. Quand le code de sortie est perdu, comme dans `npm test | tail`, Headway lit le total écrit par l’outil ; en cas de doute, il dit seulement qu’elle a été exécutée. Ce que fait un sous-agent va à la tâche du moment, et la ligne l’indique. Ce que vous ou un autre programme modifiez pendant ce temps compte aussi. Il n’y a pas de ligne si deux tâches étaient en cours à la fois ou si Headway n’a pas vu la tâche commencer.
 
 #### Durées
 
@@ -194,6 +198,7 @@ Dans OpenCode Desktop, sa petite étiquette avec la tâche en cours disparaît s
 - Il n’envoie jamais de message, ne répond à aucune autorisation et ne modifie pas le plan. Ce qu’il ajoute à l’agent est décrit plus haut, et vous pouvez le désactiver.
 - Il ne dit jamais qu’une tâche est faite si l’agent ne l’a pas dit.
 - Il ne se connecte qu’au serveur de la session, et n’enregistre nulle part ni tâche ni message.
+- D’une commande, il ne montre que le nom, comme `npm test`, et d’une adresse que le site : le reste peut contenir une clé.
 
 </details>
 

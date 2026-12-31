@@ -34,6 +34,7 @@ test("the snapshot is the session's progress, as plain data", async () => {
   await plugin.setup(w.ctx)
   const answer = await w.snapshot({ sessionID: "root" })
   expect(answer).toMatchObject({ state: "working", strip: true, title: "Acceso", done: 0, total: 1 })
+  expect(answer).not.toHaveProperty("problems")
   expect(JSON.parse(JSON.stringify(answer))).toEqual(answer)
 })
 
@@ -58,5 +59,8 @@ test("a change is announced to the apps until the part is unloaded", async () =>
 test("if the agent can't be helped, the progress is still served", async () => {
   const w = world({ brokenTools: true })
   await plugin.setup(w.ctx)
-  expect(await w.snapshot({ sessionID: "root" })).toMatchObject({ total: 1 })
+  const answer = await w.snapshot({ sessionID: "root" })
+  expect(answer).toMatchObject({ total: 1 })
+  // Which part and what kind of error, never its text.
+  expect(answer).toMatchObject({ problems: ["server.guide · Error"] })
 })

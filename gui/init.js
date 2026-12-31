@@ -2,6 +2,9 @@
 "use strict";
 
 // src/client/clock.ts
+function withProblems(progress, own) {
+  return own.length === 0 ? progress : { ...progress, problems: [...progress.problems ?? [], ...own] };
+}
 function toLocal({ now, ...progress }, here) {
   const shift = here - now;
   if (!Number.isFinite(shift)) return progress;
@@ -172,11 +175,18 @@ function justFinished(before, after) {
 // src/guard.ts
 var NAME = /^[A-Za-z_$][A-Za-z0-9_$]{0,39}$/;
 var recorded = /* @__PURE__ */ new Map();
+var failing = () => [...recorded].map(([name, error]) => `${name} · ${error.split(":")[0]}`);
 function guard(name, fn, fallback) {
   try {
     const result = fn();
-    if (!isThenable(result)) return result;
-    return result.then(void 0, (error) => {
+    if (!isThenable(result)) {
+      recorded.delete(name);
+      return result;
+    }
+    return result.then((value) => {
+      recorded.delete(name);
+      return value;
+    }, (error) => {
       record(name, error);
       return fallback;
     });
@@ -188,7 +198,8 @@ function guard(name, fn, fallback) {
 function guardAsync(name, fn) {
   try {
     const result = fn();
-    if (isThenable(result)) result.then(void 0, (error) => record(name, error));
+    if (isThenable(result)) result.then(() => void recorded.delete(name), (error) => record(name, error));
+    else recorded.delete(name);
   } catch (error) {
     record(name, error);
   }
@@ -227,6 +238,7 @@ function oneLine(text, max = Infinity) {
 }
 
 // src/phrases.ts
+var alerts = ({ facts }) => facts?.checks.some((check) => check.result === "failed") ?? false;
 function createPhrases(t) {
   const action = ({ kind, detail: detail2 }) => detail2 ? t(`action.${kind}`, { detail: detail2 }) : t(`action.${kind}.none`);
   const waitsFor = (what) => t("waits.for", { what: what || t("wait.question") });
@@ -267,6 +279,16 @@ function createPhrases(t) {
     summary(progress) {
       if (progress.state === "done") return [t("tasks", { count: progress.done }), detail(progress)].filter(Boolean).join(" ");
       return progress.state === "previous" ? task2(progress) : detail(progress);
+    },
+    facts({ facts }) {
+      if (!facts) return "";
+      const checks = facts.checks.map(({ name, result }) => t(`facts.${result}`, { name })).join(" · ");
+      return [
+        facts.files > 0 ? t("facts.files", { count: facts.files }) : "",
+        facts.stale ? t("facts.stale", { checks }) : checks,
+        facts.untried ? t("facts.untried") : "",
+        facts.agents ? t("facts.agents") : ""
+      ].filter(Boolean).join(" · ");
     },
     count: ({ done, total }, short) => short ? `${done}/${total}` : t("count", { done, total }),
     waits: (count2) => t("waits", { count: count2 }),
@@ -383,7 +405,7 @@ function panel(ui2, state, x, { now, calm }) {
   const moves = !calm && !state.stale;
   const agents = progress.agents.filter((agent) => agent.status !== "done");
   if (progress.state === "none")
-    return [message(ui2, x.t("empty"), x.t("empty.hint")), ...agents.length > 0 ? [ui2.col({ w: "full", gap: 2 }, agents.map((agent) => agentRow(ui2, x, agent, now, moves)))] : []];
+    return [message(ui2, x.t("empty"), x.t("empty.hint")), ...agents.length > 0 ? [ui2.col({ w: "full", gap: 2 }, agents.map((agent) => agentRow(ui2, x, agent, now, moves)))] : [], ...problems(ui2, x, progress)];
   const next = progress.tasks.filter((task2, index) => index !== progress.current && (task2.status === "pending" || task2.status === "in_progress"));
   const done = progress.tasks.filter((task2) => task2.status === "completed" || task2.status === "cancelled");
   const going = moves && (progress.state === "working" || progress.state === "waiting-agents");
@@ -398,9 +420,14 @@ function panel(ui2, state, x, { now, calm }) {
     card(ui2, x, progress, sessionID, agents, now, moves),
     list(ui2, x, x.t("section.next"), next),
     list(ui2, x, x.t("section.done"), done),
-    progress.more ? ui2.text(x.t("more", { count: progress.more }), { size: 12, color: "text-weaker" }) : null
+    progress.more ? ui2.text(x.t("more", { count: progress.more }), { size: 12, color: "text-weaker" }) : null,
+    ...problems(ui2, x, progress)
   ].filter((each) => each !== null);
 }
+var problems = (ui2, x, { problems: problems2 = [] }) => problems2.length === 0 ? [] : [ui2.col({ w: "full", gap: 5 }, [
+  ui2.text(x.t("problems"), { size: 12, weight: "semibold", color: "text-weak", wrap: true }),
+  ...problems2.map((problem) => ui2.text(problem, { size: 12, mono: true, color: "text-weaker", wrap: true }))
+])];
 var message = (ui2, title, hint) => ui2.col({ w: "full", gap: 5 }, [
   ui2.text(title, { size: 15, weight: "semibold", color: "text-strong", wrap: true }),
   ui2.text(hint, { size: 13, color: "text-weak", wrap: true })
@@ -430,13 +457,17 @@ function list(ui2, x, title, tasks) {
       ui2.text(title, { size: 12, weight: "semibold", color: "text-weak" }),
       ui2.text(String(tasks.length), { size: 12, color: "text-weaker", tabular: true })
     ]),
-    ui2.col({ w: "full", gap: 9 }, tasks.map(
-      (task2, index) => ui2.row({ key: `task-${index}`, w: "full", gap: 10, align: "start" }, [
+    ui2.col({ w: "full", gap: 9 }, tasks.map((task2, index) => {
+      const facts = x.facts(task2);
+      return ui2.row({ key: `task-${index}`, w: "full", gap: 10, align: "start" }, [
         ui2.box({ pt: 2 }, [mark(ui2, x, task2.status, 14, false)]),
-        words(ui2, task2, 13),
+        facts === "" ? words(ui2, task2, 13) : ui2.col({ grow: 1, shrink: true, minW: 0, gap: 2 }, [
+          words(ui2, task2, 13),
+          ui2.text(facts, { size: 12, color: alerts(task2) ? "status-warning" : "text-weaker", wrap: true })
+        ]),
         ...task2.ms === void 0 ? [] : [ui2.text(x.duration(task2.ms), { size: 12, color: "text-weaker", tabular: true, noWrap: true })]
-      ])
-    ))
+      ]);
+    }))
   ]);
 }
 
@@ -580,7 +611,7 @@ var toTarget = (session) => session ? { sessionID: session.id, directory: sessio
 function toAnswer({ ok, json, error }) {
   const body = typeof json === "object" && json !== null ? json : {};
   if (!ok) return { ok: false, missing: body.type === "rpc.unavailable" || (error ?? "").includes(`RPC is unavailable: ${Headway.id}`) };
-  return isSnapshot(body.output) ? { ok: true, progress: toLocal(body.output, Date.now()) } : { ok: false, missing: false };
+  return isSnapshot(body.output) ? { ok: true, progress: withProblems(toLocal(body.output, Date.now()), failing()) } : { ok: false, missing: false };
 }
 var isSnapshot = (value) => {
   const { state, tasks, agents, waits } = value ?? {};

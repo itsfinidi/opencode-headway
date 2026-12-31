@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, expect, test, vi } from "vitest"
+import { problems } from "../src/guard"
 import type { ServerContext, ServerEvent } from "../src/server/context"
 import { startWatch } from "../src/server/watch"
 
@@ -36,12 +37,13 @@ function world(above: Record<string, string[]> = {}) {
   const touched: string[] = []
   const forgotten: string[] = []
   const remembered: string[] = []
-  const watch = startWatch(ctx, { changed: (id) => changed.push(id), touch: (id) => touched.push(id), forget: (id) => forgotten.push(id), remember: (id) => void remembered.push(id), above: (id) => above[id] ?? [], missed: () => ["root"] })
+  const born: string[] = []
+  const watch = startWatch(ctx, { changed: (id) => changed.push(id), touch: (id) => touched.push(id), forget: (id) => forgotten.push(id), remember: (id) => void remembered.push(id), above: (id) => above[id] ?? [], born: (id) => void born.push(id), missed: () => ["root"] })
   const send = async (type: string, data: Record<string, unknown> = { sessionID: "root" }, directory = "/work") => {
     push({ type, data, location: { directory } })
     await vi.advanceTimersByTimeAsync(0)
   }
-  return { changed, touched, forgotten, remembered, watch, send, signal: () => signal!, subscriptions: () => subscriptions, breakNow: () => breakNow() }
+  return { changed, touched, born, forgotten, remembered, watch, send, signal: () => signal!, subscriptions: () => subscriptions, breakNow: () => breakNow() }
 }
 
 test("a burst of events gives one notice, 150 ms after the first", async () => {
@@ -70,8 +72,10 @@ test("text being written, and other folders' events, are not a change", async ()
 test("a subagent's change is its parent's too, even from another folder", async () => {
   const { changed, touched, send } = world({ kid: ["root"] })
   await send("session.tool.called", { sessionID: "kid" }, "/elsewhere")
-  await vi.advanceTimersByTimeAsync(150)
   expect(touched).toEqual(["kid"])
+  await vi.advanceTimersByTimeAsync(150)
+  // Again just before the notice, for a read that came too soon. The parent has nothing new of its own.
+  expect(touched).toEqual(["kid", "kid"])
   expect([...changed].sort()).toEqual(["kid", "root"])
 })
 
@@ -122,6 +126,47 @@ test("a new subagent, a permission and a question count", async () => {
   expect(changed.slice(2)).toEqual(["s2", "s3"])
 })
 
+test("a command of the user's own is a change", async () => {
+  const { touched, send } = world()
+  await send("session.shell.started")
+  await send("session.shell.ended")
+  expect(touched).toEqual(["root", "root"])
+})
+
+test("what comes just before a notice, and may not be stored yet, gets another", async () => {
+  const { changed, touched, send } = world({ kid: ["root"] })
+  await send("session.tool.called", { sessionID: "root" })
+  await vi.advanceTimersByTimeAsync(140)
+  await send("session.tool.called", { sessionID: "kid" })
+  await vi.advanceTimersByTimeAsync(10)
+  expect(changed).toEqual(["root"])
+  touched.length = 0
+  await vi.advanceTimersByTimeAsync(200)
+  expect(touched).toContain("kid")
+  expect(changed.filter((id) => id === "root")).toHaveLength(2)
+  await vi.advanceTimersByTimeAsync(1000)
+  expect(changed.filter((id) => id === "root")).toHaveLength(2)
+})
+
+test("a session's own change is told before anything else, even from a folder it is no longer in", async () => {
+  const { touched, changed, send } = world()
+  await send("session.tool.called")
+  await send("session.tool.called", { sessionID: "moved" }, "/elsewhere")
+  expect(touched).toEqual(["root", "moved"])
+  await vi.advanceTimersByTimeAsync(150)
+  expect(changed).toEqual(["root"])
+})
+
+test("a subagent born in another folder is news for everyone above it", async () => {
+  const { born, changed, send } = world({ kid: ["root"] })
+  await send("session.created", { sessionID: "grandkid", parentID: "kid" }, "/elsewhere")
+  expect(born).toEqual(["kid"])
+  await vi.advanceTimersByTimeAsync(150)
+  // Once more: whoever asked in between may not have seen it.
+  expect(born).toEqual(["kid", "kid"])
+  expect([...changed].sort()).toEqual(["grandkid", "kid", "root"])
+})
+
 test("a committed revert and a deleted session are forgotten", async () => {
   const { forgotten, send } = world()
   await send("session.revert.committed")
@@ -151,4 +196,38 @@ test("closing stops the stream and the notices on their way", async () => {
   await vi.advanceTimersByTimeAsync(5000)
   expect(changed).toEqual([])
   expect(subscriptions()).toBe(1)
+})
+
+test("a stream that breaks once is no problem; one that keeps breaking is", async () => {
+  const { breakNow, send } = world()
+  breakNow()
+  await vi.advanceTimersByTimeAsync(1000)
+  expect(problems().has("server.events")).toBe(false)
+  for (let i = 0; i < 3; i++) {
+    breakNow()
+    await vi.advanceTimersByTimeAsync(1000)
+  }
+  expect(problems().has("server.events")).toBe(true)
+  await send("session.tool.called")
+  expect(problems().has("server.events")).toBe(false)
+})
+
+test("a clock that is set back does not make notices without end", async () => {
+  const { changed, send } = world()
+  await send("session.tool.called")
+  vi.setSystemTime(Date.now() - 3_600_000)
+  await vi.advanceTimersByTimeAsync(3000)
+  expect(changed).toEqual(["root"])
+})
+
+test("a parent's notice also brings what its subagents did just before", async () => {
+  const { touched, born, send } = world({ kid: ["root"] })
+  await send("session.tool.called", { sessionID: "root" })
+  await vi.advanceTimersByTimeAsync(60)
+  await send("session.tool.called", { sessionID: "kid" })
+  await send("session.created", { sessionID: "grandkid", parentID: "kid" })
+  touched.length = born.length = 0
+  await vi.advanceTimersByTimeAsync(90)
+  expect(touched).toEqual(expect.arrayContaining(["root", "kid", "grandkid"]))
+  expect(born).toEqual(["kid"])
 })

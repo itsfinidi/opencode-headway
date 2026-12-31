@@ -147,7 +147,11 @@ It appears when the session has a plan. It shows the task in hand and, beside it
 
 #### The whole plan
 
-In OpenCode Desktop it opens in the side panel. The task in hand comes first, with the subagents at work under it, each with what it is doing or what it waits for. Then comes **Next**, with what is left, and **Done**, with how long each task took.
+In OpenCode Desktop it opens in the side panel. The task in hand comes first, with the subagents at work under it, each with what it is doing or what it waits for. Then comes **Next**, with what is left, and **Done**, with how long each task took. A plan of more than 200 tasks shows the first 200 and counts the rest. If a part of Headway doesn't work, the last lines say which one, so that you can report it.
+
+#### What happened during each task
+
+Under each finished task, one line says what Headway saw in the meantime: how many files changed, which checks ran (`npm test`, a build, a linter) and how they went. A failed check is in amber. If nothing was run after the last change, it says so. These are facts, not a verdict: whether the task is well done is for you to say. When the exit code is lost, as in `npm test | tail`, Headway reads the total the tool prints; in doubt, it only says that it ran. What a subagent did goes to the task of that moment, and the line says so. What you or another program change meanwhile counts too. There is no line when two tasks were in progress at once or Headway did not see the task start.
 
 #### Times
 
@@ -194,6 +198,7 @@ In OpenCode Desktop, its small label with the task in hand goes away when you tu
 - It never sends messages, answers permissions or changes the plan. What it adds to the agent is above, and you can turn it off.
 - It never says a task is done when the agent hasn't.
 - It connects only to the session's own server, and writes no task or message anywhere.
+- Of a command it shows only the name, such as `npm test`, and of an address only the site: the rest may carry a key.
 
 </details>
 

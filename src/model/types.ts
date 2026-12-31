@@ -24,12 +24,36 @@ export interface PlanUpdate {
   rest?: Rest
 }
 
+/** A command that checks something, such as `npm test`. `ran`: how it ended is not known. */
+export interface Check {
+  name: string
+  result: "ok" | "failed" | "ran"
+}
+
+/** Something that was done: files that changed, or anything that was run, with the checks in it. */
+export type Deed = { at: number; /** A subagent did it. */ agent?: true } & ({ kind: "change"; files: readonly string[]; loose?: true } | { kind: "run"; checks: readonly Check[] })
+
+/** What was seen to happen while a task was in hand. It is no judgement of the task. */
+export interface TaskFacts {
+  /** How many files changed. */
+  files: number
+  /** The last time of each check. */
+  checks: readonly Check[]
+  /** They are all from before the last change, and no other came after it. */
+  stale?: true
+  /** Nothing at all was run after the last change. */
+  untried?: true
+  /** Subagents did part of it. */
+  agents?: true
+}
+
 export interface Task extends ListedTask {
   /** When it was last seen going from anything else to in progress. */
   start?: number
   end?: number
   /** How long it took. Absent when it was never seen in progress or the work stopped halfway. */
   ms?: number
+  facts?: TaskFacts
 }
 
 export interface Plan {
@@ -37,6 +61,8 @@ export interface Plan {
   updatedAt: number
   tasks: readonly Task[]
   rest?: Rest
+  /** When more than one task was in hand. */
+  shared: readonly { from: number; to: number }[]
 }
 
 /** What a session is doing now. `detail` is short text of its own: a file's name, a command. */
@@ -76,6 +102,10 @@ export interface Facts {
   action?: Action
   agents: readonly AgentFacts[]
   waits: readonly Wait[]
+  /** What was done in the session and by its subagents, in any order. */
+  deeds: readonly Deed[]
+  /** There may be more subagents than the ones read. */
+  partial?: true
 }
 
 export type ProgressState = "none" | "working" | "waiting-agents" | "previous" | "paused" | "failed" | "done"
@@ -110,4 +140,6 @@ export interface Progress {
   waits: readonly Wait[]
   /** How long the whole plan took, once done. */
   ms?: number
+  /** The parts of Headway that don't work now, each with its kind of error. */
+  problems?: readonly string[]
 }

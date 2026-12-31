@@ -57,6 +57,21 @@ const CHECKS = {
     await until("and in the sidebar", term.side, has(/Plan terminado/))
     await shot("left")
   },
+  /** What happened during each task, and nothing of a command but its name. */
+  async facts({ desk, term, open, say, gate, both, shot }) {
+    await say(await open("facts"), "facts")
+    await both(TASKS[0], "Ejecutando npm test", "0 de 4")
+    if ([...(await desk.strip()), ...(await desk.panel())].some((text) => text.includes("EXAMPLE-KEY"))) throw new Error("Desktop shows a key")
+    if ((await term.left()).some((line) => /EXAMPLE-KEY.*0 de 4/.test(line)) || (await term.side()).some((line) => line.includes("EXAMPLE-KEY"))) throw new Error("the terminal shows a key")
+    if (!(await desk.panelOpen())) await desk.slash("/headway")
+    gate("test")
+    await until("the first task's facts", desk.panel, has("2 archivos · npm test: correcto"))
+    gate("test")
+    const all = ["2 archivos · npm test: correcto", "1 archivo · npm test: ejecutado", "1 archivo · make check: con errores", "1 archivo · nada ejecutado después del último cambio"]
+    await until("everyone's facts", desk.panel, has(...all))
+    await until("and in the terminal", async () => [(await term.side()).join(" ").replace(/ +/g, " ")], ([side]) => all.every((each) => side.includes(each)))
+    await shot("facts")
+  },
   /** Pictures of a task finishing and of the plan leaving, one after another: effect-*.png. */
   async effects({ desk, term, open, say, gate, both }) {
     await say(await open("effects"), "effects")
@@ -220,9 +235,10 @@ const CHECKS = {
       times.push(performance.now() - start)
       if ((answer.output ?? answer).total !== 4) throw new Error(`the plan: ${JSON.stringify(answer).slice(0, 300)}`)
     }
-    const [middle, most] = [times.toSorted((a, b) => a - b)[7], Math.max(...times)].map(Math.round)
-    console.log(`     2,000 messages, ${Math.round(JSON.stringify(data).length / 1e6)} MB: ${middle} ms, ${most} ms at most`)
-    if (middle > 100) throw new Error("reading a long session is slow")
+    // Its messages are read whole the first time, and then only when something happens in it.
+    const [whole, middle] = [times[0], times.toSorted((a, b) => a - b)[7]].map(Math.round)
+    console.log(`     2,000 messages, ${Math.round(JSON.stringify(data).length / 1e6)} MB: ${whole} ms whole, then ${middle} ms`)
+    if (whole > 150 || middle > 30) throw new Error("reading a long session is slow")
   },
 }
 

@@ -147,7 +147,11 @@ Er erscheint, wenn die Sitzung einen Plan hat. Er zeigt die aktuelle Aufgabe und
 
 #### Der ganze Plan
 
-In OpenCode Desktop öffnet er sich im Seitenfenster. Zuerst kommt die aktuelle Aufgabe, darunter die arbeitenden Unteragenten, jeweils mit dem, was sie tun oder worauf sie warten. Dann folgen **Als Nächstes** mit dem, was noch fehlt, und **Erledigt** mit der Dauer jeder Aufgabe.
+In OpenCode Desktop öffnet er sich im Seitenfenster. Zuerst kommt die aktuelle Aufgabe, darunter die arbeitenden Unteragenten, jeweils mit dem, was sie tun oder worauf sie warten. Dann folgen **Als Nächstes** mit dem, was noch fehlt, und **Erledigt** mit der Dauer jeder Aufgabe. Ein Plan mit mehr als 200 Aufgaben zeigt die ersten 200 und zählt die übrigen. Funktioniert ein Teil von Headway nicht, sagen die letzten Zeilen, welcher, damit du es melden kannst.
+
+#### Was während jeder Aufgabe geschah
+
+Unter jeder erledigten Aufgabe sagt eine Zeile, was Headway währenddessen gesehen hat: wie viele Dateien sich geändert haben, welche Prüfungen liefen (`npm test`, ein Build, ein Linter) und wie sie ausgingen. Eine fehlgeschlagene Prüfung ist bernsteinfarben. Wurde nach der letzten Änderung nichts ausgeführt, steht das da. Das sind Tatsachen, kein Urteil: Ob die Aufgabe gut gelöst ist, entscheidest du. Geht der Exit-Code verloren, wie bei `npm test | tail`, liest Headway die Summe, die das Werkzeug ausgibt; im Zweifel sagt es nur, dass die Prüfung lief. Was ein Unteragent tut, zählt zur Aufgabe dieses Moments, und die Zeile sagt es. Was du oder ein anderes Programm währenddessen ändert, zählt mit. Es gibt keine Zeile, wenn zwei Aufgaben zugleich in Arbeit waren oder Headway den Anfang der Aufgabe nicht gesehen hat.
 
 #### Zeiten
 
@@ -194,6 +198,7 @@ In OpenCode Desktop verschwindet sein kleines Etikett mit der aktuellen Aufgabe,
 - Es sendet nie Nachrichten, beantwortet keine Berechtigungen und ändert den Plan nicht. Was es dem Agenten hinzufügt, steht oben, und du kannst es ausschalten.
 - Es nennt eine Aufgabe nie erledigt, wenn der Agent das nicht getan hat.
 - Es verbindet sich nur mit dem Server der Sitzung und speichert nirgends Aufgaben oder Nachrichten.
+- Von einem Befehl zeigt es nur den Namen, etwa `npm test`, und von einer Adresse nur die Website: Der Rest kann einen Schlüssel enthalten.
 
 </details>
 

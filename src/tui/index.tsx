@@ -2,10 +2,10 @@
 // `/headway`. The terminal compiles the built `tui/index.tsx` itself and gives it its libraries.
 import { Plugin } from "@opencode/plugin/tui"
 import { createEffect, createMemo, createRoot, createSignal, Show, untrack } from "solid-js"
-import { toLocal } from "../client/clock"
+import { toLocal, withProblems } from "../client/clock"
 import { createFeed, type Answer, type FeedState } from "../client/feed"
 import { createMoments } from "../client/moments"
-import { guard, guardAsync } from "../guard"
+import { failing, guard, guardAsync } from "../guard"
 import { createT, languageFrom } from "../locale"
 import { createPhrases } from "../phrases"
 import { Headway, type Snapshot } from "../rpc"
@@ -32,7 +32,7 @@ function setup(context: Plugin.Context): () => void {
       try {
         // What the server part gives is a `Snapshot`; the contract only says it is an object.
         const answer = (await rpc.snapshot({ sessionID }, { location: { directory } })) as unknown as Snapshot
-        return { ok: true, progress: toLocal(answer, Date.now()) }
+        return { ok: true, progress: withProblems(toLocal(answer, Date.now()), failing()) }
       } catch (error) {
         return toFailure(error)
       }
