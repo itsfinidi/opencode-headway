@@ -4,7 +4,7 @@
 // Usage: node dev/check-install.mjs [SPECIFIER] [--shots DIR]
 //   without SPECIFIER    this checkout packed as for npm, from a throwaway registry on loopback
 //   opencode-headway     the one published on npm
-//   github:itsfinidi/opencode-headway#v0.1.0
+//   github:itsfinidi/opencode-headway#v0.2.0
 //
 // The installed files must be this checkout's build. What it needs is at the top of dev/apps.mjs.
 import { existsSync, mkdirSync, readdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs"

@@ -70,7 +70,7 @@ Terminado y en cuánto tiempo, antes de que la franja se vaya; en pausa o parado
 </tr>
 </table>
 
-## Instalación · v0.1.0
+## Instalación · v0.2.0
 
 **¿Ya tienes Headway?** Si lo instalaste con npm, basta con `opencode plugin update opencode-headway`. Si viene de GitHub o es una copia local, quítalo antes: el comando que usaste con `remove` en lugar de `add`, o su ruta en `opencode.json(c)`.
 
@@ -83,16 +83,16 @@ Actívalo cuando OpenCode Desktop pregunte: Headway necesita llamar a su propia 
 O, para fijar esta versión:
 
 ```sh
-opencode plugin add github:itsfinidi/opencode-headway#v0.1.0
+opencode plugin add github:itsfinidi/opencode-headway#v0.2.0
 ```
 
 <details>
 <summary><strong>Carpeta local, ZIP o a mano</strong></summary>
 
-1. Extrae el [ZIP](https://github.com/itsfinidi/opencode-headway/archive/refs/tags/v0.1.0.zip) en una carpeta permanente o clona el repositorio. El plugin ya está compilado; no hace falta instalar nada con npm.
+1. Extrae el [ZIP](https://github.com/itsfinidi/opencode-headway/archive/refs/tags/v0.2.0.zip) en una carpeta permanente o clona el repositorio. El plugin ya está compilado; no hace falta instalar nada con npm.
 
    ```sh
-   git clone --branch v0.1.0 https://github.com/itsfinidi/opencode-headway.git
+   git clone --branch v0.2.0 https://github.com/itsfinidi/opencode-headway.git
    ```
 
 2. En esa carpeta, ejecuta el instalador (Node.js 24 o posterior). Revisa la vista previa y confirma.

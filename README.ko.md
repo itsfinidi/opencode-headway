@@ -70,7 +70,7 @@ OpenCode Desktop과 터미널의 OpenCode를 위한 비공식 플러그인입니
 </tr>
 </table>
 
-## 설치 · v0.1.0
+## 설치 · v0.2.0
 
 **이미 Headway를 쓰고 있나요?** npm으로 설치했다면 대신 `opencode plugin update opencode-headway`를 실행하세요. GitHub에서 설치했거나 로컬 사본이라면 먼저 제거하세요. 사용한 명령에서 `add`를 `remove`로 바꿔 실행하거나, `opencode.json(c)`에서 그 경로를 지우면 됩니다.
 
@@ -83,16 +83,16 @@ OpenCode Desktop이 물으면 활성화하세요. Headway에 필요한 것은 �
 또는 이 릴리스로 고정하려면:
 
 ```sh
-opencode plugin add github:itsfinidi/opencode-headway#v0.1.0
+opencode plugin add github:itsfinidi/opencode-headway#v0.2.0
 ```
 
 <details>
 <summary><strong>로컬 폴더, ZIP 또는 직접 설치</strong></summary>
 
-1. [ZIP](https://github.com/itsfinidi/opencode-headway/archive/refs/tags/v0.1.0.zip)을 옮기지 않을 폴더에 풀거나 저장소를 클론하세요. 플러그인은 이미 빌드되어 있어 npm 설치가 필요 없습니다.
+1. [ZIP](https://github.com/itsfinidi/opencode-headway/archive/refs/tags/v0.2.0.zip)을 옮기지 않을 폴더에 풀거나 저장소를 클론하세요. 플러그인은 이미 빌드되어 있어 npm 설치가 필요 없습니다.
 
    ```sh
-   git clone --branch v0.1.0 https://github.com/itsfinidi/opencode-headway.git
+   git clone --branch v0.2.0 https://github.com/itsfinidi/opencode-headway.git
    ```
 
 2. 그 폴더에서 설치 프로그램을 실행하세요(Node.js 24 이상). 미리보기를 확인하고 승인하세요.
