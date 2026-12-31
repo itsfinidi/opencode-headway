@@ -202,3 +202,9 @@ test("a line with too many commands is not read whole, nor slowly", () => {
   }
   expect(performance.now() - start).toBeLessThan(1000)
 })
+
+test("what a command wrote is not slow to look at, however long its lines", () => {
+  const start = performance.now()
+  for (const each of ["a", " ", "\n", "\r\n", "a\n", "cd:"]) for (const command of ["ls", "cd web && npm test", "npm test"]) checksOf(command, 1, each.repeat(200_000))
+  expect(performance.now() - start).toBeLessThan(500)
+})

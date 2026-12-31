@@ -287,7 +287,7 @@ export function checksOf(command: string, exit?: number, output?: string): Check
     return ["", "set", "export", "unset", "echo", "true"].includes(first) && !part.words.some((word) => NESTED.test(word))
   }
   // Other shells say it in the user's language, in one line and with nothing after it. A check that fails says more.
-  const moved = output !== undefined && !NO_FOLDER.test(output) && /\S.*\n\s*\S/.test(output)
+  const moved = output !== undefined && !NO_FOLDER.test(output) && output.trim().includes("\n")
 
   /** For each: whether nothing before its `;` can have ended the whole command. */
   const reachable: boolean[] = []

@@ -498,7 +498,7 @@ function checksOf(command, exit, output) {
     if (first === "cd") return moved && !part.words.some((word) => word.includes(">"));
     return ["", "set", "export", "unset", "echo", "true"].includes(first) && !part.words.some((word) => NESTED.test(word));
   };
-  const moved = output !== void 0 && !NO_FOLDER.test(output) && /\S.*\n\s*\S/.test(output);
+  const moved = output !== void 0 && !NO_FOLDER.test(output) && output.trim().includes("\n");
   const reachable = [];
   let strict = false;
   let open = true;
